@@ -209,6 +209,8 @@ export interface ImportResult {
   inserted: number;
   updated: number;
   skipped: number;
+  propertiesCreated: string[];
+  propertiesMatched: number;
   errors: ImportResultErrorsItem[];
 }
 

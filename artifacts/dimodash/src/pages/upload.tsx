@@ -35,6 +35,40 @@ export default function UploadPage() {
   ];
   const targetFields = feedType === "surveys" ? surveyFields : reviewFields;
 
+  /** Best-effort auto-mapping of a CSV header to a schema field. */
+  const autoMapHeader = (header: string): string | null => {
+    const h = header.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const aliases: Array<[RegExp, string]> = [
+      [/^(surveydate|date|responsedate|submitted)/, "date"],
+      [/^(property|hotel|hotelname|propertyname|site)$/, "property"],
+      [/^(area|region|cluster)$/, "area"],
+      [/^(surveytype|type)$/, "surveyType"],
+      [/^(nps|recommend|recommendation|likelihoodtorecommend)/, "nps"],
+      [/^problemres/, "problemResolution"],
+      [/^(clean|hygiene)/, "cleanliness"],
+      [/^overall/, "overallSatisfaction"],
+      [/^(comment|feedback|verbatim|remarks|reviewcomment)/, "comment"],
+      [/^respondent/, "respondentId"],
+      [/^(reservation|booking|confirmation)/, "reservationId"],
+      [/^(guest|guestname|name)$/, "guestName"],
+      [/^(channel|source)$/, "channel"],
+      [/^(rating|score|stars)$/, "rating"],
+      [/^reviewtext/, "reviewText"],
+      [/^responded$/, "responded"],
+      [/^respondeddate/, "respondedDate"],
+      [/^(restaurant|outlet)$/, "restaurant"],
+      [/^gri/, "gri"],
+    ];
+    for (const [re, field] of aliases) {
+      if (re.test(h) && targetFields.includes(field)) return field;
+    }
+    // Known supporting indicators
+    if (feedType === "surveys" && /(colleague|staff|service|breakfast|wellness|spa|meeting)/.test(h)) {
+      return `indicator:${h}`;
+    }
+    return null;
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const uploaded = e.target.files?.[0];
     if (!uploaded) return;
@@ -45,15 +79,19 @@ export default function UploadPage() {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        if (results.meta.fields) {
-          setHeaders(results.meta.fields);
-        }
+        const fields = results.meta.fields ?? [];
+        setHeaders(fields);
         setParsedData(results.data);
-        
-        // Init local mapping from saved
-        if (mappingData?.mapping) {
-          setLocalMapping(mappingData.mapping);
+
+        // Init mapping: saved mapping first, then auto-map the rest
+        const mapping: Record<string, string> = {};
+        for (const header of fields) {
+          const saved = mappingData?.mapping?.[header];
+          const auto = autoMapHeader(header);
+          if (saved && saved !== "ignore") mapping[header] = saved;
+          else if (auto) mapping[header] = auto;
         }
+        setLocalMapping(mapping);
       }
     });
   };
@@ -147,7 +185,7 @@ export default function UploadPage() {
         <Card>
           <CardHeader>
             <CardTitle>3. Map Columns</CardTitle>
-            <CardDescription>Map your CSV columns to the Dimora data model.</CardDescription>
+            <CardDescription>Map your CSV columns to the DimoDash data model. Columns were auto-matched where possible - review before importing.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="border rounded-md overflow-hidden">
@@ -225,6 +263,15 @@ export default function UploadPage() {
                 <p className="text-sm font-medium opacity-80">Skipped</p>
                 <p className="text-2xl font-bold">{importResult.skipped}</p>
               </div>
+            </div>
+            <div className="mt-4 text-sm text-emerald-800 dark:text-emerald-300 space-y-1">
+              <p>
+                Hotels matched to existing: <span className="font-semibold">{importResult.propertiesMatched ?? 0}</span>
+                {" · "}New hotels created: <span className="font-semibold">{importResult.propertiesCreated?.length ?? 0}</span>
+              </p>
+              {importResult.propertiesCreated?.length > 0 && (
+                <p className="text-xs opacity-80">Created: {importResult.propertiesCreated.join(", ")}</p>
+              )}
             </div>
             {importResult.errors?.length > 0 && (
               <div className="mt-6">

@@ -8,6 +8,7 @@ import {
   reviewsTable,
   surveysTable,
   griSnapshotsTable,
+  indicatorsTable,
 } from "@workspace/db";
 import {
   ImportRowsBody,
@@ -115,12 +116,18 @@ const RESERVED_SURVEY_KEYS = new Set([
   "comment",
 ]);
 
+interface ResolvedProperty {
+  id: number;
+  created: boolean;
+  name: string;
+}
+
 async function resolveProperty(
   name: string,
   areaName: string | null,
-  cache: Map<string, number>,
+  cache: Map<string, ResolvedProperty>,
   user: AuthedUser,
-): Promise<number | null> {
+): Promise<ResolvedProperty | null> {
   const key = name.toLowerCase();
   if (cache.has(key)) return cache.get(key)!;
   const all = await db.select().from(propertiesTable);
@@ -128,8 +135,9 @@ async function resolveProperty(
   if (found) {
     // VPs may only import data for properties in their own area
     if (user.role === "vp" && found.areaId !== user.areaId) return null;
-    cache.set(key, found.id);
-    return found.id;
+    const resolved = { id: found.id, created: false, name: found.name };
+    cache.set(key, resolved);
+    return resolved;
   }
   // Only admins may auto-create unknown properties/areas
   if (user.role !== "admin") return null;
@@ -156,8 +164,9 @@ async function resolveProperty(
     .insert(propertiesTable)
     .values({ name, areaId: areaId! })
     .returning();
-  cache.set(key, prop!.id);
-  return prop!.id;
+  const resolved = { id: prop!.id, created: true, name: prop!.name };
+  cache.set(key, resolved);
+  return resolved;
 }
 
 async function resolveRestaurant(
@@ -233,8 +242,34 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
   let updated = 0;
   let skipped = 0;
   const errors: Array<{ row: number; message: string }> = [];
-  const propCache = new Map<string, number>();
+  const propCache = new Map<string, ResolvedProperty>();
   const restCache = new Map<string, number>();
+  const createdProps = new Set<string>();
+  const matchedProps = new Set<string>();
+
+  // Known indicator keys for normalizing mapped indicator columns
+  // ("indicator:colleagueservice" -> "colleagueService")
+  const knownIndicators = await db.select().from(indicatorsTable);
+  const indicatorKeyByLower = new Map(
+    knownIndicators.map((ind) => [ind.key.toLowerCase(), ind.key]),
+  );
+  const normalizeIndicatorKey = (raw: string): string => {
+    const stripped = raw.startsWith("indicator:")
+      ? raw.slice("indicator:".length)
+      : raw;
+    const compact = stripped.toLowerCase().replace(/[\s_-]+/g, "");
+    const exact = indicatorKeyByLower.get(compact);
+    if (exact) return exact;
+    // Prefix match ("breakfast" -> "breakfastService") — only when exactly
+    // one indicator matches, so ambiguous names are never silently guessed.
+    const candidates: string[] = [];
+    for (const [lower, key] of indicatorKeyByLower) {
+      if (lower.startsWith(compact) || compact.startsWith(lower)) {
+        candidates.push(key);
+      }
+    }
+    return candidates.length === 1 ? candidates[0]! : stripped;
+  };
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i] as Record<string, unknown>;
@@ -248,13 +283,13 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       });
       continue;
     }
-    const propertyId = await resolveProperty(
+    const resolved = await resolveProperty(
       propertyName,
       str(r["area"]),
       propCache,
       user,
     );
-    if (!propertyId) {
+    if (!resolved) {
       skipped++;
       errors.push({
         row: i + 1,
@@ -265,6 +300,9 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       });
       continue;
     }
+    const propertyId = resolved.id;
+    if (resolved.created) createdProps.add(resolved.name);
+    else matchedProps.add(resolved.name);
 
     if (feedType === "surveys") {
       const surveyTypeRaw = str(r["surveyType"])?.toLowerCase() ?? "stay";
@@ -280,7 +318,7 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       for (const [k, v] of Object.entries(r)) {
         if (RESERVED_SURVEY_KEYS.has(k)) continue;
         const s = score5(v);
-        if (s != null) indicatorScores[k] = s;
+        if (s != null) indicatorScores[normalizeIndicatorKey(k)] = s;
       }
       const comment = str(r["comment"]);
       const values = {
@@ -412,6 +450,8 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       inserted,
       updated,
       skipped,
+      propertiesCreated: [...createdProps],
+      propertiesMatched: matchedProps.size,
       errors: errors.slice(0, 50),
     }),
   );

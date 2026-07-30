@@ -906,13 +906,19 @@ components:
             additionalProperties: true
     ImportResult:
       type: object
-      required: [inserted, updated, skipped, errors]
+      required: [inserted, updated, skipped, propertiesCreated, propertiesMatched, errors]
       properties:
         inserted:
           type: number
         updated:
           type: number
         skipped:
+          type: number
+        propertiesCreated:
+          type: array
+          items:
+            type: string
+        propertiesMatched:
           type: number
         errors:
           type: array

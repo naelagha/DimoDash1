@@ -371,6 +371,8 @@ export const ImportRowsResponse = zod.object({
   "inserted": zod.number(),
   "updated": zod.number(),
   "skipped": zod.number(),
+  "propertiesCreated": zod.array(zod.string()),
+  "propertiesMatched": zod.number(),
   "errors": zod.array(zod.object({
   "row": zod.number(),
   "message": zod.string()

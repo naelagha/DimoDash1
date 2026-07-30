@@ -27,8 +27,11 @@ export type Band = "below" | "on" | "exceeding" | "outstanding";
 export type MetricStatus = "green" | "amber" | "red" | "blue" | "none";
 
 /** Classify an NPS value against the globally configured bands. */
-export function npsBandOf(value: number | null, bands: NpsBands): Band {
-  if (value == null) return "below";
+export function npsBandOf(
+  value: number | null,
+  bands: NpsBands | null | undefined,
+): Band {
+  if (value == null || bands == null) return "below";
   if (value > bands.outstanding) return "outstanding";
   if (value >= bands.exceeding) return "exceeding";
   if (value >= bands.onTarget) return "on";

@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import {
   db,
   areasTable,
@@ -142,6 +142,25 @@ export async function seedIfEmpty(): Promise<void> {
 
   await getAppSettings(); // creates default settings/NPS bands row
   await getIndicators(); // seeds the core supporting indicators
+
+  // --- Purge legacy-format sample data (pre-metric-overhaul rows have no
+  // sentiment classification and no GRI snapshots), then reseed fresh ---
+  const legacy = await db
+    .select({ id: surveysTable.id })
+    .from(surveysTable)
+    .where(and(eq(surveysTable.isSample, true), isNull(surveysTable.sentiment)))
+    .limit(1);
+  const sampleSnaps = await db
+    .select({ id: griSnapshotsTable.id })
+    .from(griSnapshotsTable)
+    .where(eq(griSnapshotsTable.isSample, true))
+    .limit(1);
+  if (legacy.length > 0 && sampleSnaps.length === 0) {
+    logger.info("Legacy sample data detected - purging and reseeding...");
+    await db.delete(surveysTable).where(eq(surveysTable.isSample, true));
+    await db.delete(reviewsTable).where(eq(reviewsTable.isSample, true));
+    await db.delete(griSnapshotsTable).where(eq(griSnapshotsTable.isSample, true));
+  }
 
   // --- Sample data (only when no surveys exist yet) ---
   const existingSurveys = await db.select().from(surveysTable).limit(1);

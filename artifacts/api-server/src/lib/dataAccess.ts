@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import {
   db,
   areasTable,
@@ -40,9 +40,76 @@ export const CORE_INDICATORS: Array<{
   },
 ];
 
+/**
+ * Ensure a stored targets JSON matches the current shape. Older deployments
+ * stored a flat targets object without `npsBands`; merge defaults over
+ * anything missing so analytics never crash on a legacy row.
+ */
+function normalizeTargets(
+  raw: (Partial<TargetsConfig> & { nps?: unknown }) | null | undefined,
+): { targets: TargetsConfig; changed: boolean } {
+  const t = raw ?? {};
+  const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const bandsOk =
+    num(t.npsBands?.onTarget) && num(t.npsBands?.exceeding) && num(t.npsBands?.outstanding);
+  const changed =
+    !bandsOk ||
+    !num(t.problemResolutionDefault) ||
+    !num(t.responseRate) ||
+    !num(t.responseSlaHours) ||
+    !num(t.amberMarginPct);
+  // Legacy flat rows stored a single `nps` target; derive bands from it
+  // using the same offsets as the defaults (on / +3 / +10).
+  const legacyNps = !bandsOk && num(t.nps) ? t.nps : null;
+  const npsBands = bandsOk
+    ? {
+        onTarget: t.npsBands!.onTarget,
+        exceeding: t.npsBands!.exceeding,
+        outstanding: t.npsBands!.outstanding,
+      }
+    : legacyNps != null
+      ? { onTarget: legacyNps, exceeding: legacyNps + 3, outstanding: legacyNps + 10 }
+      : { ...DEFAULT_TARGETS.npsBands };
+  return {
+    targets: {
+      npsBands,
+      problemResolutionDefault: num(t.problemResolutionDefault)
+        ? t.problemResolutionDefault
+        : DEFAULT_TARGETS.problemResolutionDefault,
+      responseRate: num(t.responseRate) ? t.responseRate : DEFAULT_TARGETS.responseRate,
+      responseSlaHours: num(t.responseSlaHours)
+        ? t.responseSlaHours
+        : DEFAULT_TARGETS.responseSlaHours,
+      amberMarginPct: num(t.amberMarginPct)
+        ? t.amberMarginPct
+        : DEFAULT_TARGETS.amberMarginPct,
+    },
+    changed,
+  };
+}
+
 export async function getAppSettings(): Promise<AppSettings> {
   const rows = await db.select().from(appSettingsTable).limit(1);
-  if (rows[0]) return rows[0];
+  if (rows[0]) {
+    const { targets, changed } = normalizeTargets(rows[0].targets);
+    if (!changed) return rows[0];
+    // Only overwrite rows that are still legacy-shaped (no npsBands key),
+    // so a concurrent admin save is never clobbered by this normalization.
+    const updated = await db
+      .update(appSettingsTable)
+      .set({ targets })
+      .where(
+        and(
+          eq(appSettingsTable.id, rows[0].id),
+          sql`(${appSettingsTable.targets} -> 'npsBands') IS NULL`,
+        ),
+      )
+      .returning();
+    if (updated[0]) return updated[0];
+    // Row changed concurrently or has a malformed-but-present npsBands:
+    // serve normalized values for this request without persisting.
+    return { ...rows[0], targets };
+  }
   const inserted = await db
     .insert(appSettingsTable)
     .values({ targets: DEFAULT_TARGETS, reportingPeriod: "30d" })

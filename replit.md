@@ -1,6 +1,6 @@
-# [Project name]
+# DimoDash
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+DimoDash is a web app project set up with a starter page at `/`, ready for content and features to be added.
 
 ## Run & Operate
 

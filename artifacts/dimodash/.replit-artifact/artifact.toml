@@ -1,0 +1,27 @@
+kind = "web"
+previewPath = "/"
+title = "DimoDash"
+version = "1.0.0"
+id = "artifacts/dimodash"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21118
+
+[services.development]
+run = "pnpm --filter @workspace/dimodash run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/dimodash", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/dimodash/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21118"
+BASE_PATH = "/"

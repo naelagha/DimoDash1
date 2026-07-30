@@ -40,7 +40,9 @@ export default function OverviewPage() {
   // The API returns fixed time buckets with `value: null` when a bucket has
   // no data; Recharts draws nothing across nulls, so keep only real points.
   const rawTrend = overview.trends[selectedMetric as keyof typeof overview.trends] || [];
-  const chartData = rawTrend.filter((p) => p.value !== null && p.value !== undefined);
+  const chartData = rawTrend
+    .filter((p) => p.value !== null && p.value !== undefined)
+    .sort((a, b) => a.date.localeCompare(b.date));
   const METRIC_DOMAINS: Record<string, [number, number]> = {
     nps: [-100, 100],
     gri: [0, 100],
@@ -102,21 +104,21 @@ export default function OverviewPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="h-[300px] mt-4 w-full">
+            <div className="mt-4 w-full" style={{ height: 300 }}>
               {chartData.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
                   No data for this metric yet.
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={chartData}>
                     <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
                     <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} domain={yDomain} allowDataOverflow />
                     <RechartsTooltip 
-                      contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
-                      itemStyle={{ color: 'var(--foreground)' }}
+                      contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                      itemStyle={{ color: 'hsl(var(--foreground))' }}
                     />
-                    <Line type="monotone" dataKey="value" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4, fill: 'var(--primary)' }} activeDot={{ r: 6 }} isAnimationActive={chartData.length > 1} label={chartData.length === 1 ? { position: 'top', fill: 'var(--foreground)', fontSize: 14, fontWeight: 600 } : undefined} />
+                    <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={3} dot={{ r: 4, fill: 'hsl(var(--primary))' }} activeDot={{ r: 6 }} isAnimationActive={chartData.length > 1} label={chartData.length === 1 ? { position: 'top', fill: 'hsl(var(--foreground))', fontSize: 14, fontWeight: 600 } : undefined} />
                   </LineChart>
                 </ResponsiveContainer>
               )}

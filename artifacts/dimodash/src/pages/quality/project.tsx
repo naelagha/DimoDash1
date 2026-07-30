@@ -426,14 +426,14 @@ export default function QualityProjectPage() {
                     <LineChart data={controlChart.points}>
                       <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
                       <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
-                      <Tooltip contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: "8px" }} />
+                      <Tooltip contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }} />
                       {controlChart.target != null && (
                         <ReferenceLine y={controlChart.target} stroke="#10b981" strokeDasharray="3 3" label="Target" />
                       )}
                       {controlChart.baseline != null && (
                         <ReferenceLine y={controlChart.baseline} stroke="#f43f5e" strokeDasharray="3 3" label="Baseline" />
                       )}
-                      <Line type="monotone" dataKey="value" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} connectNulls />
+                      <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} connectNulls />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>

@@ -26,7 +26,9 @@ export default function SentimentPage() {
     { name: 'Negative', value: sentiment.breakdown.negative, color: '#f43f5e' },
   ].filter((s) => s.value > 0);
 
-  const paretoData = sentiment.priorities.filter((p) => p.negativeMentions > 0);
+  const paretoData = sentiment.priorities
+    .filter((p) => p.negativeMentions > 0)
+    .sort((a, b) => b.negativeMentions - a.negativeMentions);
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -40,11 +42,14 @@ export default function SentimentPage() {
           <CardHeader>
             <CardTitle>Overall Sentiment</CardTitle>
           </CardHeader>
-          <CardContent className="flex justify-center items-center h-[300px]">
+          <CardContent className="flex justify-center items-center" style={{ height: 300 }}>
             {pieData.length === 0 ? (
               <div className="text-muted-foreground text-sm">No comments in this period yet.</div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              /* Explicit pixel height: percentage-based sizing can collapse the
+                 responsive container to 0px when the parent's height isn't
+                 resolved at mount, leaving a blank chart. */
+              <ResponsiveContainer width="100%" height={280}>
                 <PieChart>
                   <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={pieData.length > 1 ? 5 : 0} dataKey="value">
                     {pieData.map((entry, index) => (
@@ -52,8 +57,8 @@ export default function SentimentPage() {
                     ))}
                   </Pie>
                   <Tooltip 
-                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
-                    itemStyle={{ color: 'var(--foreground)' }}
+                    contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                    itemStyle={{ color: 'hsl(var(--foreground))' }}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -66,21 +71,21 @@ export default function SentimentPage() {
             <CardTitle>Priority Improvement Themes (Pareto)</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="h-[300px] w-full">
+            <div className="w-full" style={{ height: 300 }}>
               {paretoData.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
                   No negative themes in this period. Excellent!
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={paretoData} layout="vertical" margin={{ top: 0, right: 0, left: 40, bottom: 0 }}>
-                    <XAxis type="number" hide allowDecimals={false} domain={[0, 'dataMax']} />
-                    <YAxis dataKey="label" type="category" axisLine={false} tickLine={false} tick={{fill: 'var(--foreground)'}} width={120} />
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={paretoData} layout="vertical" margin={{ top: 8, right: 16, left: 40, bottom: 8 }} barCategoryGap="25%">
+                    <XAxis type="number" hide allowDecimals={false} domain={[0, 'auto']} />
+                    <YAxis dataKey="label" type="category" axisLine={false} tickLine={false} tick={{fill: 'hsl(var(--foreground))'}} width={120} />
                     <Tooltip 
-                      cursor={{fill: 'var(--muted)'}}
-                      contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
+                      cursor={{fill: 'hsl(var(--muted))'}}
+                      contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
                     />
-                    <Bar dataKey="negativeMentions" name="Negative Mentions" radius={[0, 4, 4, 0]}>
+                    <Bar dataKey="negativeMentions" name="Negative Mentions" radius={[0, 4, 4, 0]} maxBarSize={32}>
                       {paretoData.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={index < 3 ? '#f43f5e' : '#fb7185'} />
                       ))}

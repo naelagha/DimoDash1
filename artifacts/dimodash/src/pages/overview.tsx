@@ -4,10 +4,58 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { useGetOverview, getGetOverviewQueryKey, useCreateQiProject } from "@workspace/api-client-react";
 import { formatNumber, getStatusColor, cn } from "@/lib/utils";
-import { LineChart, Line, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar, Cell } from "recharts";
 import { Link, useLocation } from "wouter";
 import { Target, TrendingUp, FolderKanban } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+
+// Plain SVG trend chart: a polyline through the points plus visible dots and
+// value labels. No chart library involved, so it always draws.
+function TrendChart({ data, domain }: { data: { date: string; value: number }[]; domain: [number, number] }) {
+  const W = 720;
+  const H = 300;
+  const PAD = { top: 24, right: 24, bottom: 32, left: 44 };
+  const innerW = W - PAD.left - PAD.right;
+  const innerH = H - PAD.top - PAD.bottom;
+  const [min, max] = domain;
+  const span = max - min || 1;
+
+  const x = (i: number) => PAD.left + (data.length === 1 ? innerW / 2 : (i / (data.length - 1)) * innerW);
+  const y = (v: number) => PAD.top + (1 - (Math.min(Math.max(v, min), max) - min) / span) * innerH;
+
+  const points = data.map((p, i) => ({ ...p, cx: x(i), cy: y(p.value) }));
+  const ticks = [max, min + span / 2, min];
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Performance trend">
+      {/* gridlines + y labels */}
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="#e2e8f0" strokeWidth={1} />
+          <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" fontSize={12} fill="#64748b">{formatNumber(t)}</text>
+        </g>
+      ))}
+      {/* line */}
+      {points.length > 1 && (
+        <polyline
+          points={points.map((p) => `${p.cx},${p.cy}`).join(' ')}
+          fill="none"
+          stroke="#2563eb"
+          strokeWidth={3}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      {/* dots + labels */}
+      {points.map((p) => (
+        <g key={p.date}>
+          <circle cx={p.cx} cy={p.cy} r={5} fill="#2563eb" stroke="#ffffff" strokeWidth={2} />
+          <text x={p.cx} y={p.cy - 12} textAnchor="middle" fontSize={13} fontWeight={600} fill="#0f172a">{formatNumber(p.value)}</text>
+          <text x={p.cx} y={H - 10} textAnchor="middle" fontSize={11} fill="#64748b">{p.date}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
 
 export default function OverviewPage() {
   const [, setLocation] = useLocation();
@@ -110,17 +158,7 @@ export default function OverviewPage() {
                   No data for this metric yet.
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={chartData}>
-                    <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
-                    <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} domain={yDomain} allowDataOverflow />
-                    <RechartsTooltip 
-                      contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                      itemStyle={{ color: 'hsl(var(--foreground))' }}
-                    />
-                    <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={3} dot={{ r: 4, fill: 'hsl(var(--primary))' }} activeDot={{ r: 6 }} isAnimationActive={chartData.length > 1} label={chartData.length === 1 ? { position: 'top', fill: 'hsl(var(--foreground))', fontSize: 14, fontWeight: 600 } : undefined} />
-                  </LineChart>
-                </ResponsiveContainer>
+                <TrendChart data={chartData as { date: string; value: number }[]} domain={yDomain} />
               )}
             </div>
           </CardContent>

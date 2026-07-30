@@ -9,6 +9,8 @@ The dimodash theme defines CSS variables as raw HSL component triples (e.g. `--p
 
 **How to apply:** In any chart/inline-style color, always write `hsl(var(--x))`, never `var(--x)`. Symptoms of a violation: blank line charts with visible axes, black plot areas, invisible pie segments.
 
+**Final decision (July 2026):** after repeated blank renders in the user's browser, the Sentiment donut/Pareto panels and the Overview trend chart were rebuilt WITHOUT Recharts — plain styled divs for bars and a hand-rolled SVG polyline for trends. Keep that approach for these dashboards; don't reintroduce Recharts there. Pattern: proportional widths via inline `width: %`, `minWidth: 6px` visibility floor, SVG `preserveAspectRatio="xMidYMid meet"`.
+
 Related Recharts sparse-data gotchas fixed at the same time:
 - Trend APIs that pad date buckets with `value: null` draw no line — filter nulls before rendering.
 - A Pie slice list containing zero-value entries plus `paddingAngle` can degenerate — filter zero slices, pad only when >1 slice.

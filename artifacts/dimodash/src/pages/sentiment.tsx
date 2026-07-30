@@ -1,6 +1,5 @@
 import { useGetSentiment, getGetSentimentQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, PieChart, Pie, Cell as PieCell } from "recharts";
 import { MessageSquare } from "lucide-react";
 
 export default function SentimentPage() {
@@ -17,18 +16,18 @@ export default function SentimentPage() {
     </div>;
   }
 
-  // Zero-value slices break Recharts pie rendering (a single remaining slice
-  // with a paddingAngle degenerates and draws nothing), so drop them and only
-  // pad when there is more than one slice.
-  const pieData = [
-    { name: 'Positive', value: sentiment.breakdown.positive, color: '#10b981' },
-    { name: 'Neutral', value: sentiment.breakdown.neutral, color: '#94a3b8' },
-    { name: 'Negative', value: sentiment.breakdown.negative, color: '#f43f5e' },
-  ].filter((s) => s.value > 0);
+  const overallTotal = sentiment.breakdown.positive + sentiment.breakdown.neutral + sentiment.breakdown.negative;
+  const overallRows = [
+    { name: 'Positive', value: sentiment.breakdown.positive, color: '#10b981', text: 'text-emerald-600' },
+    { name: 'Neutral', value: sentiment.breakdown.neutral, color: '#94a3b8', text: 'text-slate-500' },
+    { name: 'Negative', value: sentiment.breakdown.negative, color: '#f43f5e', text: 'text-rose-600' },
+  ];
+  const overallPct = (n: number) => (overallTotal > 0 ? (n / overallTotal) * 100 : 0);
 
   const paretoData = sentiment.priorities
     .filter((p) => p.negativeMentions > 0)
     .sort((a, b) => b.negativeMentions - a.negativeMentions);
+  const maxMentions = paretoData.length > 0 ? paretoData[0].negativeMentions : 0;
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -42,26 +41,36 @@ export default function SentimentPage() {
           <CardHeader>
             <CardTitle>Overall Sentiment</CardTitle>
           </CardHeader>
-          <CardContent className="flex justify-center items-center" style={{ height: 300 }}>
-            {pieData.length === 0 ? (
-              <div className="text-muted-foreground text-sm">No comments in this period yet.</div>
+          <CardContent>
+            {overallTotal === 0 ? (
+              <div className="py-12 text-center text-muted-foreground text-sm">No comments in this period yet.</div>
             ) : (
-              /* Explicit pixel height: percentage-based sizing can collapse the
-                 responsive container to 0px when the parent's height isn't
-                 resolved at mount, leaving a blank chart. */
-              <ResponsiveContainer width="100%" height={280}>
-                <PieChart>
-                  <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={pieData.length > 1 ? 5 : 0} dataKey="value">
-                    {pieData.map((entry, index) => (
-                      <PieCell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip 
-                    contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                    itemStyle={{ color: 'hsl(var(--foreground))' }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="space-y-6 mt-2">
+                {/* Stacked split bar — same plain-div pattern as the per-property bars */}
+                <div className="flex w-full h-3 rounded-full overflow-hidden">
+                  {overallRows.map((r) => (
+                    <div key={r.name} style={{ width: `${overallPct(r.value)}%`, backgroundColor: r.color }} />
+                  ))}
+                </div>
+                <div className="space-y-4">
+                  {overallRows.map((r) => (
+                    <div key={r.name}>
+                      <div className="flex justify-between text-sm mb-2">
+                        <span className="text-muted-foreground flex items-center gap-2">
+                          <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                          {r.name}
+                        </span>
+                        <span className={`font-medium ${r.text}`}>
+                          {Math.round(overallPct(r.value))}% <span className="text-muted-foreground font-normal">({r.value})</span>
+                        </span>
+                      </div>
+                      <div className="w-full bg-secondary rounded-full h-2">
+                        <div className="h-2 rounded-full" style={{ width: `${overallPct(r.value)}%`, backgroundColor: r.color }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </CardContent>
         </Card>
@@ -71,29 +80,30 @@ export default function SentimentPage() {
             <CardTitle>Priority Improvement Themes (Pareto)</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="w-full" style={{ height: 300 }}>
-              {paretoData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
-                  No negative themes in this period. Excellent!
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={paretoData} layout="vertical" margin={{ top: 8, right: 16, left: 40, bottom: 8 }} barCategoryGap="25%">
-                    <XAxis type="number" hide allowDecimals={false} domain={[0, 'auto']} />
-                    <YAxis dataKey="label" type="category" axisLine={false} tickLine={false} tick={{fill: 'hsl(var(--foreground))'}} width={120} />
-                    <Tooltip 
-                      cursor={{fill: 'hsl(var(--muted))'}}
-                      contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                    />
-                    <Bar dataKey="negativeMentions" name="Negative Mentions" radius={[0, 4, 4, 0]} maxBarSize={32}>
-                      {paretoData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={index < 3 ? '#f43f5e' : '#fb7185'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
+            {paretoData.length === 0 ? (
+              <div className="py-12 flex items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
+                No negative themes in this period. Excellent!
+              </div>
+            ) : (
+              <div className="space-y-4 mt-2">
+                {paretoData.map((p, index) => (
+                  <div key={p.theme ?? p.label} className="flex items-center gap-3">
+                    <span className="w-40 shrink-0 text-sm text-foreground truncate" title={p.label}>{p.label}</span>
+                    <div className="flex-1 bg-secondary rounded-full h-4">
+                      <div
+                        className="h-4 rounded-full"
+                        style={{
+                          width: `${maxMentions > 0 ? (p.negativeMentions / maxMentions) * 100 : 0}%`,
+                          minWidth: p.negativeMentions > 0 ? 6 : 0,
+                          backgroundColor: index < 3 ? '#f43f5e' : '#fb7185',
+                        }}
+                      />
+                    </div>
+                    <span className="w-8 shrink-0 text-right text-sm font-medium text-rose-600">{p.negativeMentions}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

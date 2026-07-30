@@ -411,7 +411,9 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         rating,
         reviewText,
         sentiment: classifySentiment(reviewText, { rating }),
-        responded: bool(r["responded"]) ?? false,
+        // A blank respondedDate is normal (most reviews get no reply) and
+        // must never skip the row; it simply means responded = false.
+        responded: bool(r["responded"]) ?? isoDate(r["respondedDate"]) != null,
         respondedDate: isoDate(r["respondedDate"]),
         isSample: false,
       };

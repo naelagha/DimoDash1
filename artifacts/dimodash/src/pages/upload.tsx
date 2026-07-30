@@ -39,7 +39,10 @@ export default function UploadPage() {
   const autoMapHeader = (header: string): string | null => {
     const h = header.toLowerCase().replace(/[^a-z0-9]/g, "");
     const aliases: Array<[RegExp, string]> = [
-      [/^(surveydate|date|responsedate|submitted)/, "date"],
+      // Response/responded date must be checked BEFORE the generic date
+      // alias, otherwise a "Response Date" column steals the main date slot.
+      [/^(respondeddate|responsedate|replydate|responsedon)/, "respondedDate"],
+      [/^(surveydate|reviewdate|date|submitted)/, "date"],
       [/^(property|hotel|hotelname|propertyname|site)$/, "property"],
       [/^(area|region|cluster)$/, "area"],
       [/^(surveytype|type)$/, "surveyType"],
@@ -55,7 +58,6 @@ export default function UploadPage() {
       [/^(rating|score|stars)$/, "rating"],
       [/^reviewtext/, "reviewText"],
       [/^responded$/, "responded"],
-      [/^respondeddate/, "respondedDate"],
       [/^(restaurant|outlet)$/, "restaurant"],
       [/^gri/, "gri"],
     ];
@@ -88,7 +90,11 @@ export default function UploadPage() {
         for (const header of fields) {
           const saved = mappingData?.mapping?.[header];
           const auto = autoMapHeader(header);
-          if (saved && saved !== "ignore") mapping[header] = saved;
+          // A previously saved mapping could have wrongly captured a
+          // "Response Date" column as the main date; the auto-mapper now
+          // knows better, so let it correct that specific stale case.
+          const staleSavedDate = saved === "date" && auto === "respondedDate";
+          if (saved && saved !== "ignore" && !staleSavedDate) mapping[header] = saved;
           else if (auto) mapping[header] = auto;
         }
         setLocalMapping(mapping);

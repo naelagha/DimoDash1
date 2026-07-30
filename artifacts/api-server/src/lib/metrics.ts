@@ -1,4 +1,4 @@
-import type { GriSnapshot, NpsBands, Survey } from "@workspace/db";
+import type { GriSnapshot, NpsBands, Review, Survey } from "@workspace/db";
 
 export function avg(values: Array<number | null | undefined>): number | null {
   const nums = values.filter((v): v is number => typeof v === "number");
@@ -86,6 +86,39 @@ export function griOf(snaps: GriSnapshot[]): number | null {
 /** Simple time series of GRI values (avg per bucket) */
 export function griSeriesValue(snaps: GriSnapshot[]): number | null {
   return avg(snaps.map((s) => s.gri));
+}
+
+/**
+ * Reputation index derived from review star ratings when no explicit GRI
+ * snapshot exists: (average rating / 5) * 100, e.g. 4.4 stars -> 88.
+ */
+export function griFromReviews(reviews: Review[]): number | null {
+  const a = avg(reviews.map((r) => r.rating));
+  return a == null ? null : (a / 5) * 100;
+}
+
+/**
+ * Hotel-level derived GRI from a set of reviews: use non-restaurant
+ * reviews when any exist, otherwise fall back to all reviews. Keeps
+ * restaurant ratings from contaminating hotel GRI when both are present.
+ */
+export function hotelGriFromReviews(reviews: Review[]): number | null {
+  const hotel = reviews.filter((r) => r.restaurantId == null);
+  return griFromReviews(hotel.length > 0 ? hotel : reviews);
+}
+
+/**
+ * Hotel-level GRI: prefer explicit snapshots; otherwise derive from the
+ * property's hotel reviews (non-restaurant reviews when any exist,
+ * falling back to all reviews for the property).
+ */
+export function griOrDerived(
+  snaps: GriSnapshot[],
+  reviews: Review[],
+): number | null {
+  const explicit = griOf(snaps);
+  if (explicit != null) return explicit;
+  return hotelGriFromReviews(reviews);
 }
 
 /** Target status for 1-5 and GRI metrics (higher is better). */

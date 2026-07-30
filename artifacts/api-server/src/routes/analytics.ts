@@ -23,8 +23,11 @@ import {
   avg,
   bandStatus,
   cleanlinessOf,
+  griFromReviews,
   griOf,
+  griOrDerived,
   griSeriesValue,
+  hotelGriFromReviews,
   indicatorAvgOf,
   npsBandOf,
   npsOf,
@@ -109,11 +112,14 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
   const buckets = 8;
   const sB = bucketize(surveys, (s) => s.surveyDate, range.start, range.end, buckets);
   const gB = bucketize(gri, (g) => g.snapshotDate, range.start, range.end, buckets);
+  const rB = bucketize(reviews, (r) => r.reviewDate, range.start, range.end, buckets);
 
   const npsVal = npsOf(surveys);
   const prVal = problemResolutionOf(surveys);
   const cleanVal = cleanlinessOf(surveys);
-  const griVal = griOf(gri);
+  // GRI: explicit snapshots when present, otherwise derived from review
+  // star ratings ((avg rating / 5) * 100).
+  const griVal = griOrDerived(gri, reviews);
 
   const kpis = [
     {
@@ -151,10 +157,10 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
       label: "Global Review Index",
       value: round1(griVal),
       target: round1(tGri),
-      delta: round1((griVal ?? 0) - (griOf(prevGri) ?? 0)),
+      delta: round1((griVal ?? 0) - (griOrDerived(prevGri, prevReviews) ?? 0)),
       scale: "gri",
       status: statusFor(griVal, tGri, targets.amberMarginPct),
-      spark: sparkOf(gB.map(griSeriesValue)),
+      spark: sparkOf(gB.map((snaps, i) => griSeriesValue(snaps) ?? hotelGriFromReviews(rB[i] ?? []))),
     },
   ];
 
@@ -163,13 +169,14 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
   const dates = bucketDates(range.start, range.end, tBuckets);
   const tS = bucketize(surveys, (s) => s.surveyDate, range.start, range.end, tBuckets);
   const tG = bucketize(gri, (g) => g.snapshotDate, range.start, range.end, tBuckets);
+  const tR = bucketize(reviews, (r) => r.reviewDate, range.start, range.end, tBuckets);
   const series = (vals: Array<number | null>) =>
     dates.map((date, i) => ({ date, value: round1(vals[i] ?? null) }));
   const trends = {
     nps: series(tS.map(npsOf)),
     problemResolution: series(tS.map(problemResolutionOf)),
     cleanliness: series(tS.map(cleanlinessOf)),
-    gri: series(tG.map(griSeriesValue)),
+    gri: series(tG.map((snaps, i) => griSeriesValue(snaps) ?? hotelGriFromReviews(tR[i] ?? []))),
   };
 
   const stay = surveys.filter((s) => s.surveyType === "stay" && s.nps != null);
@@ -218,6 +225,7 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
       const pIds = new Set(areaProps.map((p) => p.id));
       const aS = surveys.filter((s) => pIds.has(s.propertyId));
       const aG = gri.filter((g) => pIds.has(g.propertyId));
+      const aR = reviews.filter((r) => pIds.has(r.propertyId));
       const aNps = npsOf(aS);
       return {
         areaId: a.id,
@@ -225,7 +233,7 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
         vpName: a.vpName,
         nps: round1(aNps),
         npsBand: npsBandOf(aNps, targets.npsBands),
-        gri: round1(griOf(aG)),
+        gri: round1(griOrDerived(aG, aR)),
         propertyCount: areaProps.length,
       };
     })
@@ -244,12 +252,13 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
   for (const p of props) {
     const ps = surveys.filter((s) => s.propertyId === p.id);
     const pg = gri.filter((g) => g.propertyId === p.id);
+    const prR = reviews.filter((r) => r.propertyId === p.id);
     if (ps.length < 3) continue;
     const checks: Array<[string, string, number | null, number, string]> = [
       ["nps", "NPS", npsOf(ps), p.targets.nps, "band"],
       ["problemResolution", "Problem Resolution", problemResolutionOf(ps), p.targets.problemResolution, "num"],
       ["cleanliness", "Cleanliness & Hygiene", cleanlinessOf(ps), p.targets.cleanliness, "num"],
-      ["gri", "Global Review Index", griOf(pg), p.targets.gri, "num"],
+      ["gri", "Global Review Index", griOrDerived(pg, prR), p.targets.gri, "num"],
     ];
     for (const [key, label, value, target, kind] of checks) {
       if (value == null) continue;
@@ -313,7 +322,7 @@ router.get(
         const nps = npsOf(ps);
         const prv = problemResolutionOf(ps);
         const cl = cleanlinessOf(ps);
-        const g = griOf(pg);
+        const g = griOrDerived(pg, pr);
         const indVals: Record<string, number | null> = {};
         const statuses: Record<string, string> = {
           nps: bandStatus(npsBandOf(nps, targets.npsBands)),
@@ -454,18 +463,23 @@ router.get(
     const restaurants = (await db.select().from(restaurantsTable)).filter((r) =>
       propById.has(r.propertyId),
     );
-    const [snaps, prevSnaps, reviews] = await Promise.all([
+    const [snaps, prevSnaps, reviews, prevReviews] = await Promise.all([
       restaurantGriInRange(ids, range.start, range.end),
       restaurantGriInRange(ids, range.prevStart, range.prevEnd),
       reviewsInRange(ids, range.start, range.end),
+      reviewsInRange(ids, range.prevStart, range.prevEnd),
     ]);
 
     const rows = restaurants.map((rest) => {
       const cur = snaps.filter((s) => s.restaurantId === rest.id);
       const prev = prevSnaps.filter((s) => s.restaurantId === rest.id);
+      const curReviews = reviews.filter((r) => r.restaurantId === rest.id);
+      const prevRevs = prevReviews.filter((r) => r.restaurantId === rest.id);
       const buckets = bucketize(cur, (s: GriSnapshot) => s.snapshotDate, range.start, range.end, 8);
-      const g = griSeriesValue(cur);
-      const pg = griSeriesValue(prev);
+      const revBuckets = bucketize(curReviews, (r) => r.reviewDate, range.start, range.end, 8);
+      // Prefer explicit GRI snapshots; otherwise derive from review ratings.
+      const g = griSeriesValue(cur) ?? griFromReviews(curReviews);
+      const pg = griSeriesValue(prev) ?? griFromReviews(prevRevs);
       return {
         restaurantId: rest.id,
         name: rest.name,
@@ -473,8 +487,8 @@ router.get(
         propertyName: propById.get(rest.propertyId)!.name,
         gri: round1(g),
         delta: g == null || pg == null ? null : round1(g - pg),
-        spark: sparkOf(buckets.map(griSeriesValue)),
-        reviewCount: reviews.filter((r) => r.restaurantId === rest.id).length,
+        spark: sparkOf(buckets.map((s, i) => griSeriesValue(s) ?? griFromReviews(revBuckets[i] ?? []))),
+        reviewCount: curReviews.length,
       };
     });
     res.json(GetRestaurantPerformanceResponse.parse(rows));

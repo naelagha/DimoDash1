@@ -1,0 +1,3 @@
+- [OpenAPI codegen zod pitfall](openapi-codegen-zod.md) — never use `type: integer` in the API spec; Orval emits zod-v4-only `zod.int()` incompatible with workspace zod 3.
+- [Bundled server bootstrap quirks](bundled-server-quirks.md) — connect-pg-simple `createTableIfMissing` breaks under esbuild bundling; create the session table yourself at startup.
+- [Wouter nested wildcard gotcha](wouter-routing.md) — a `/:rest*` catch-all Route failed to match "/" (blank page); branch on `useLocation()` instead of nesting wildcard routes.

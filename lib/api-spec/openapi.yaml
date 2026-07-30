@@ -2,21 +2,26 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 0.2.0
+  description: DimoDash guest-experience command center API (ReviewPro metric model + DMAIC)
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: auth
+  - name: portfolio
+  - name: settings
+  - name: imports
+  - name: analytics
+  - name: responses
+  - name: qi
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +29,1498 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /areas:
+    get:
+      operationId: listAreas
+      tags: [portfolio]
+      responses:
+        "200":
+          description: Areas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Area"
+    post:
+      operationId: createArea
+      tags: [portfolio]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AreaInput"
+      responses:
+        "200":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Area"
+  /areas/{id}:
+    patch:
+      operationId: updateArea
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AreaUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Area"
+    delete:
+      operationId: deleteArea
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /properties:
+    get:
+      operationId: listProperties
+      tags: [portfolio]
+      responses:
+        "200":
+          description: Properties
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Property"
+    post:
+      operationId: createProperty
+      tags: [portfolio]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PropertyInput"
+      responses:
+        "200":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Property"
+  /properties/{id}:
+    patch:
+      operationId: updateProperty
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PropertyUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Property"
+    delete:
+      operationId: deleteProperty
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /restaurants:
+    get:
+      operationId: listRestaurants
+      tags: [portfolio]
+      responses:
+        "200":
+          description: Restaurants
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
+    post:
+      operationId: createRestaurant
+      tags: [portfolio]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantInput"
+      responses:
+        "200":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
+  /restaurants/{id}:
+    patch:
+      operationId: updateRestaurant
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
+    delete:
+      operationId: deleteRestaurant
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /indicators:
+    get:
+      operationId: listIndicators
+      tags: [portfolio]
+      responses:
+        "200":
+          description: Supporting indicators
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Indicator"
+    post:
+      operationId: createIndicator
+      tags: [portfolio]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IndicatorInput"
+      responses:
+        "200":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Indicator"
+  /indicators/{id}:
+    patch:
+      operationId: updateIndicator
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IndicatorUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Indicator"
+    delete:
+      operationId: deleteIndicator
+      tags: [portfolio]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    put:
+      operationId: updateSettings
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+  /mappings/{feedType}:
+    get:
+      operationId: getMapping
+      tags: [imports]
+      parameters:
+        - $ref: "#/components/parameters/FeedTypeParam"
+      responses:
+        "200":
+          description: Saved column mapping (empty mapping if none saved)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColumnMapping"
+    put:
+      operationId: saveMapping
+      tags: [imports]
+      parameters:
+        - $ref: "#/components/parameters/FeedTypeParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColumnMappingInput"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColumnMapping"
+  /imports:
+    post:
+      operationId: importRows
+      tags: [imports]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportInput"
+      responses:
+        "200":
+          description: Import result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+  /data-status:
+    get:
+      operationId: getDataStatus
+      tags: [imports]
+      responses:
+        "200":
+          description: Sample vs uploaded data status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataStatus"
+  /sample-data:
+    delete:
+      operationId: clearSampleData
+      tags: [imports]
+      responses:
+        "200":
+          description: Sample data cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /analytics/overview:
+    get:
+      operationId: getOverview
+      tags: [analytics]
+      parameters:
+        - $ref: "#/components/parameters/AreaQuery"
+      responses:
+        "200":
+          description: Overview analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+  /analytics/properties:
+    get:
+      operationId: getPropertyScores
+      tags: [analytics]
+      parameters:
+        - $ref: "#/components/parameters/AreaQuery"
+      responses:
+        "200":
+          description: Property scorecard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PropertyScore"
+  /analytics/sentiment:
+    get:
+      operationId: getSentiment
+      tags: [analytics]
+      parameters:
+        - $ref: "#/components/parameters/AreaQuery"
+      responses:
+        "200":
+          description: Sentiment breakdown and priority improvement areas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SentimentAnalytics"
+  /analytics/restaurants:
+    get:
+      operationId: getRestaurantPerformance
+      tags: [analytics]
+      parameters:
+        - $ref: "#/components/parameters/AreaQuery"
+      responses:
+        "200":
+          description: Restaurant GRI performance (no target coloring)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RestaurantPerformance"
+  /analytics/facilities:
+    get:
+      operationId: getFacilitiesAnalytics
+      tags: [analytics]
+      parameters:
+        - $ref: "#/components/parameters/AreaQuery"
+      responses:
+        "200":
+          description: Wellness Center and Meeting Room survey results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FacilitiesAnalytics"
+  /analytics/responses:
+    get:
+      operationId: getResponsesAnalytics
+      tags: [responses]
+      parameters:
+        - $ref: "#/components/parameters/AreaQuery"
+      responses:
+        "200":
+          description: Response management analytics + service recovery queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponsesAnalytics"
+  /queue/{id}/draft:
+    post:
+      operationId: draftResponse
+      tags: [responses]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftRequest"
+      responses:
+        "200":
+          description: Draft reply
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftResult"
+  /queue/{id}:
+    patch:
+      operationId: updateQueueItem
+      tags: [responses]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueueItemUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /qi/projects:
+    get:
+      operationId: listQiProjects
+      tags: [qi]
+      responses:
+        "200":
+          description: Improvement projects (VPs see own area only)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QiProjectSummary"
+    post:
+      operationId: createQiProject
+      tags: [qi]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QiProjectCreate"
+      responses:
+        "200":
+          description: Created (baseline auto-populated from analytics)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QiProject"
+  /qi/projects/{id}:
+    get:
+      operationId: getQiProject
+      tags: [qi]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Project detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QiProject"
+    patch:
+      operationId: updateQiProject
+      tags: [qi]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QiProjectUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QiProject"
+    delete:
+      operationId: deleteQiProject
+      tags: [qi]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiMessage"
+  /qi/projects/{id}/control-chart:
+    get:
+      operationId: getQiControlChart
+      tags: [qi]
+      parameters:
+        - $ref: "#/components/parameters/IdParam"
+      responses:
+        "200":
+          description: Metric time series for the project's hotel/metric
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ControlChart"
 components:
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: number
+    FeedTypeParam:
+      name: feedType
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [surveys, reviews]
+    AreaQuery:
+      name: areaId
+      in: query
+      required: false
+      schema:
+        type: number
   schemas:
     HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+    ApiMessage:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    User:
+      type: object
+      required: [id, email, name, role, areaId, areaName]
+      properties:
+        id:
+          type: number
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [admin, vp]
+        areaId:
+          type: [number, "null"]
+        areaName:
+          type: [string, "null"]
+    Area:
+      type: object
+      required: [id, name, vpName, propertyCount]
+      properties:
+        id:
+          type: number
+        name:
+          type: string
+        vpName:
+          type: string
+        propertyCount:
+          type: number
+    AreaInput:
+      type: object
+      required: [name, vpName]
+      properties:
+        name:
+          type: string
+        vpName:
+          type: string
+    AreaUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        vpName:
+          type: string
+    NpsBands:
+      type: object
+      required: [onTarget, exceeding, outstanding]
+      properties:
+        onTarget:
+          type: number
+        exceeding:
+          type: number
+        outstanding:
+          type: number
+    PropertyTargets:
+      type: object
+      required: [nps, problemResolution, cleanliness, gri, indicators]
+      properties:
+        nps:
+          type: number
+        problemResolution:
+          type: number
+        cleanliness:
+          type: number
+        gri:
+          type: number
+        indicators:
+          type: object
+          additionalProperties:
+            type: number
+    Property:
+      type: object
+      required:
+        [id, name, areaId, areaName, hasWellness, hasMeeting, hasRestaurant, targets]
+      properties:
+        id:
+          type: number
+        name:
+          type: string
+        areaId:
+          type: number
+        areaName:
+          type: string
+        hasWellness:
+          type: boolean
+        hasMeeting:
+          type: boolean
+        hasRestaurant:
+          type: boolean
+        targets:
+          $ref: "#/components/schemas/PropertyTargets"
+    PropertyInput:
+      type: object
+      required: [name, areaId]
+      properties:
+        name:
+          type: string
+        areaId:
+          type: number
+        hasWellness:
+          type: boolean
+        hasMeeting:
+          type: boolean
+        hasRestaurant:
+          type: boolean
+        targets:
+          $ref: "#/components/schemas/PropertyTargets"
+    PropertyUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        areaId:
+          type: number
+        hasWellness:
+          type: boolean
+        hasMeeting:
+          type: boolean
+        hasRestaurant:
+          type: boolean
+        targets:
+          $ref: "#/components/schemas/PropertyTargets"
+    Restaurant:
+      type: object
+      required: [id, propertyId, propertyName, name]
+      properties:
+        id:
+          type: number
+        propertyId:
+          type: number
+        propertyName:
+          type: string
+        name:
+          type: string
+    RestaurantInput:
+      type: object
+      required: [propertyId, name]
+      properties:
+        propertyId:
+          type: number
+        name:
+          type: string
+    RestaurantUpdate:
+      type: object
+      properties:
+        propertyId:
+          type: number
+        name:
+          type: string
+    Indicator:
+      type: object
+      required: [id, key, label, defaultTarget, isCore]
+      properties:
+        id:
+          type: number
+        key:
+          type: string
+        label:
+          type: string
+        defaultTarget:
+          type: number
+        isCore:
+          type: boolean
+    IndicatorInput:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+        defaultTarget:
+          type: number
+    IndicatorUpdate:
+      type: object
+      properties:
+        label:
+          type: string
+        defaultTarget:
+          type: number
+    Targets:
+      type: object
+      required:
+        [npsBands, problemResolutionDefault, responseRate, responseSlaHours, amberMarginPct]
+      properties:
+        npsBands:
+          $ref: "#/components/schemas/NpsBands"
+        problemResolutionDefault:
+          type: number
+        responseRate:
+          type: number
+        responseSlaHours:
+          type: number
+        amberMarginPct:
+          type: number
+    Settings:
+      type: object
+      required: [targets, reportingPeriod]
+      properties:
+        targets:
+          $ref: "#/components/schemas/Targets"
+        reportingPeriod:
+          type: string
+          enum: [7d, 30d, 90d, qtd]
+    SettingsUpdate:
+      type: object
+      properties:
+        targets:
+          $ref: "#/components/schemas/Targets"
+        reportingPeriod:
+          type: string
+          enum: [7d, 30d, 90d, qtd]
+    ColumnMapping:
+      type: object
+      required: [feedType, mapping]
+      properties:
+        feedType:
+          type: string
+        mapping:
+          type: object
+          additionalProperties:
+            type: string
+    ColumnMappingInput:
+      type: object
+      required: [mapping]
+      properties:
+        mapping:
+          type: object
+          additionalProperties:
+            type: string
+    ImportInput:
+      type: object
+      required: [feedType, rows]
+      properties:
+        feedType:
+          type: string
+          enum: [surveys, reviews]
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    ImportResult:
+      type: object
+      required: [inserted, updated, skipped, errors]
+      properties:
+        inserted:
+          type: number
+        updated:
+          type: number
+        skipped:
+          type: number
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row, message]
+            properties:
+              row:
+                type: number
+              message:
+                type: string
+    DataStatus:
+      type: object
+      required: [sampleSurveys, sampleReviews, uploadedSurveys, uploadedReviews]
+      properties:
+        sampleSurveys:
+          type: number
+        sampleReviews:
+          type: number
+        uploadedSurveys:
+          type: number
+        uploadedReviews:
+          type: number
+    Band:
+      type: string
+      enum: [below, on, exceeding, outstanding]
+    Status:
+      type: string
+      enum: [green, amber, red, blue, none]
+    Kpi:
+      type: object
+      required: [key, label, value, target, delta, scale, status, spark]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        value:
+          type: [number, "null"]
+        target:
+          type: [number, "null"]
+        delta:
+          type: [number, "null"]
+        scale:
+          type: string
+          enum: [nps, five, gri]
+        status:
+          $ref: "#/components/schemas/Status"
+        spark:
+          type: array
+          items:
+            type: number
+    TrendPoint:
+      type: object
+      required: [date, value]
+      properties:
+        date:
+          type: string
+        value:
+          type: [number, "null"]
+    IndicatorScore:
+      type: object
+      required: [key, label, value, target, status]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        value:
+          type: [number, "null"]
+        target:
+          type: number
+        status:
+          $ref: "#/components/schemas/Status"
+    ChannelScore:
+      type: object
+      required: [channel, avgRating, count]
+      properties:
+        channel:
+          type: string
+        avgRating:
+          type: number
+        count:
+          type: number
+    LeaderboardRow:
+      type: object
+      required: [areaId, areaName, vpName, nps, npsBand, gri, propertyCount]
+      properties:
+        areaId:
+          type: number
+        areaName:
+          type: string
+        vpName:
+          type: string
+        nps:
+          type: [number, "null"]
+        npsBand:
+          $ref: "#/components/schemas/Band"
+        gri:
+          type: [number, "null"]
+        propertyCount:
+          type: number
+    PriorityAction:
+      type: object
+      required: [propertyId, propertyName, metricKey, metricLabel, value, target, severity]
+      properties:
+        propertyId:
+          type: number
+        propertyName:
+          type: string
+        metricKey:
+          type: string
+        metricLabel:
+          type: string
+        value:
+          type: number
+        target:
+          type: number
+        severity:
+          type: string
+          enum: [red, amber]
+    Overview:
+      type: object
+      required:
+        [
+          period,
+          kpis,
+          trends,
+          npsComposition,
+          channelBreakdown,
+          supportingIndicators,
+          leaderboard,
+          priorityActions,
+          hasSampleData,
+        ]
+      properties:
+        period:
+          type: string
+        kpis:
+          type: array
+          items:
+            $ref: "#/components/schemas/Kpi"
+        trends:
+          type: object
+          description: One independent series per metric — never plot two scales on one axis
+          required: [nps, problemResolution, cleanliness, gri]
+          properties:
+            nps:
+              type: array
+              items:
+                $ref: "#/components/schemas/TrendPoint"
+            problemResolution:
+              type: array
+              items:
+                $ref: "#/components/schemas/TrendPoint"
+            cleanliness:
+              type: array
+              items:
+                $ref: "#/components/schemas/TrendPoint"
+            gri:
+              type: array
+              items:
+                $ref: "#/components/schemas/TrendPoint"
+        npsComposition:
+          type: object
+          required: [promoters, passives, detractors]
+          properties:
+            promoters:
+              type: number
+            passives:
+              type: number
+            detractors:
+              type: number
+        channelBreakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelScore"
+        supportingIndicators:
+          type: array
+          items:
+            $ref: "#/components/schemas/IndicatorScore"
+        leaderboard:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardRow"
+        priorityActions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PriorityAction"
+        hasSampleData:
+          type: boolean
+    PropertyScore:
+      type: object
+      required:
+        [
+          propertyId,
+          name,
+          areaId,
+          areaName,
+          nps,
+          npsTarget,
+          npsBand,
+          problemResolution,
+          cleanliness,
+          gri,
+          indicators,
+          statuses,
+          targets,
+          surveyCount,
+          reviewCount,
+          hasWellness,
+          hasMeeting,
+          hasRestaurant,
+        ]
+      properties:
+        propertyId:
+          type: number
+        name:
+          type: string
+        areaId:
+          type: number
+        areaName:
+          type: string
+        nps:
+          type: [number, "null"]
+        npsTarget:
+          type: number
+        npsBand:
+          $ref: "#/components/schemas/Band"
+        problemResolution:
+          type: [number, "null"]
+        cleanliness:
+          type: [number, "null"]
+        gri:
+          type: [number, "null"]
+        indicators:
+          type: object
+          additionalProperties:
+            type: [number, "null"]
+        statuses:
+          type: object
+          description: green/amber/red/blue per metric key
+          additionalProperties:
+            $ref: "#/components/schemas/Status"
+        targets:
+          $ref: "#/components/schemas/PropertyTargets"
+        surveyCount:
+          type: number
+        reviewCount:
+          type: number
+        hasWellness:
+          type: boolean
+        hasMeeting:
+          type: boolean
+        hasRestaurant:
+          type: boolean
+    SentimentBreakdown:
+      type: object
+      required: [positive, neutral, negative]
+      properties:
+        positive:
+          type: number
+        neutral:
+          type: number
+        negative:
+          type: number
+    PriorityTheme:
+      type: object
+      required: [theme, label, negativeMentions, totalMentions, share]
+      properties:
+        theme:
+          type: string
+        label:
+          type: string
+        negativeMentions:
+          type: number
+        totalMentions:
+          type: number
+        share:
+          type: number
+          description: Percent of all negative mentions (Pareto share, 0-100)
+    PropertySentiment:
+      type: object
+      required: [propertyId, name, breakdown, topThemes]
+      properties:
+        propertyId:
+          type: number
+        name:
+          type: string
+        breakdown:
+          $ref: "#/components/schemas/SentimentBreakdown"
+        topThemes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PriorityTheme"
+    SentimentAnalytics:
+      type: object
+      required: [period, totalComments, breakdown, priorities, perProperty]
+      properties:
+        period:
+          type: string
+        totalComments:
+          type: number
+        breakdown:
+          $ref: "#/components/schemas/SentimentBreakdown"
+        priorities:
+          type: array
+          description: Ranked improvement priorities (Pareto)
+          items:
+            $ref: "#/components/schemas/PriorityTheme"
+        perProperty:
+          type: array
+          items:
+            $ref: "#/components/schemas/PropertySentiment"
+    RestaurantPerformance:
+      type: object
+      required: [restaurantId, name, propertyId, propertyName, gri, delta, spark, reviewCount]
+      properties:
+        restaurantId:
+          type: number
+        name:
+          type: string
+        propertyId:
+          type: number
+        propertyName:
+          type: string
+        gri:
+          type: [number, "null"]
+        delta:
+          type: [number, "null"]
+        spark:
+          type: array
+          items:
+            type: number
+        reviewCount:
+          type: number
+    FacilityScore:
+      type: object
+      required: [propertyId, name, satisfaction, target, status, responseCount]
+      properties:
+        propertyId:
+          type: number
+        name:
+          type: string
+        satisfaction:
+          type: [number, "null"]
+        target:
+          type: number
+        status:
+          $ref: "#/components/schemas/Status"
+        responseCount:
+          type: number
+    FacilitiesAnalytics:
+      type: object
+      required: [wellness, meeting]
+      properties:
+        wellness:
+          type: array
+          items:
+            $ref: "#/components/schemas/FacilityScore"
+        meeting:
+          type: array
+          items:
+            $ref: "#/components/schemas/FacilityScore"
+    QueueItem:
+      type: object
+      required:
+        [
+          id,
+          sourceType,
+          propertyId,
+          propertyName,
+          date,
+          severity,
+          summary,
+          text,
+          sentiment,
+          channel,
+          rating,
+          nps,
+          status,
+          owner,
+          draft,
+        ]
+      properties:
+        id:
+          type: number
+        sourceType:
+          type: string
+          enum: [survey, review]
+        propertyId:
+          type: number
+        propertyName:
+          type: string
+        date:
+          type: string
+        severity:
+          type: string
+          enum: [high, medium]
+        summary:
+          type: string
+        text:
+          type: string
+        sentiment:
+          type: [string, "null"]
+        channel:
+          type: [string, "null"]
+        rating:
+          type: [number, "null"]
+        nps:
+          type: [number, "null"]
+        status:
+          type: string
+          enum: [open, responded]
+        owner:
+          type: [string, "null"]
+        draft:
+          type: [string, "null"]
+    ResponsesAnalytics:
+      type: object
+      required: [responseRate, medianResponseHours, slaHours, queue]
+      properties:
+        responseRate:
+          type: number
+          description: Percent 0-100
+        medianResponseHours:
+          type: number
+        slaHours:
+          type: number
+        queue:
+          type: array
+          items:
+            $ref: "#/components/schemas/QueueItem"
+    DraftRequest:
+      type: object
+      properties:
+        tone:
+          type: string
+    DraftResult:
+      type: object
+      required: [draft, generatedBy]
+      properties:
+        draft:
+          type: string
+        generatedBy:
+          type: string
+          enum: [ai, template]
+    QueueItemUpdate:
       type: object
       properties:
         status:
           type: string
+          enum: [open, responded]
+        owner:
+          type: string
+        draft:
+          type: string
+    QiPhase:
+      type: string
+      enum: [define, measure, analyze, improve, control, completed]
+    QiStatus:
+      type: string
+      enum: [on_track, at_risk, off_track, completed]
+    QiProjectSummary:
+      type: object
       required:
-        - status
-
+        [
+          id,
+          title,
+          propertyId,
+          propertyName,
+          areaId,
+          areaName,
+          metricKey,
+          metricLabel,
+          phase,
+          status,
+          ownerName,
+          baseline,
+          target,
+          currentValue,
+          atTarget,
+          isSample,
+          updatedAt,
+        ]
+      properties:
+        id:
+          type: number
+        title:
+          type: string
+        propertyId:
+          type: number
+        propertyName:
+          type: string
+        areaId:
+          type: number
+        areaName:
+          type: string
+        metricKey:
+          type: string
+        metricLabel:
+          type: string
+        phase:
+          $ref: "#/components/schemas/QiPhase"
+        status:
+          $ref: "#/components/schemas/QiStatus"
+        ownerName:
+          type: string
+        baseline:
+          type: [number, "null"]
+        target:
+          type: [number, "null"]
+        currentValue:
+          type: [number, "null"]
+        atTarget:
+          type: [boolean, "null"]
+        isSample:
+          type: boolean
+        updatedAt:
+          type: string
+    QiProject:
+      allOf:
+        - $ref: "#/components/schemas/QiProjectSummary"
+        - type: object
+          required: [sponsor, define, measure, analyze, improve, control]
+          properties:
+            sponsor:
+              type: string
+            define:
+              type: object
+              additionalProperties: true
+            measure:
+              type: object
+              additionalProperties: true
+            analyze:
+              type: object
+              additionalProperties: true
+            improve:
+              type: object
+              additionalProperties: true
+            control:
+              type: object
+              additionalProperties: true
+    QiProjectCreate:
+      type: object
+      required: [propertyId, metricKey, title]
+      properties:
+        propertyId:
+          type: number
+        metricKey:
+          type: string
+          description: nps | problemResolution | cleanliness | gri | indicator:<key>
+        title:
+          type: string
+        ownerName:
+          type: string
+        sponsor:
+          type: string
+        target:
+          type: number
+    QiProjectUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        phase:
+          $ref: "#/components/schemas/QiPhase"
+        status:
+          $ref: "#/components/schemas/QiStatus"
+        ownerName:
+          type: string
+        sponsor:
+          type: string
+        baseline:
+          type: number
+        target:
+          type: number
+        define:
+          type: object
+          additionalProperties: true
+        measure:
+          type: object
+          additionalProperties: true
+        analyze:
+          type: object
+          additionalProperties: true
+        improve:
+          type: object
+          additionalProperties: true
+        control:
+          type: object
+          additionalProperties: true
+    ControlChart:
+      type: object
+      required: [metricKey, metricLabel, scale, target, baseline, points]
+      properties:
+        metricKey:
+          type: string
+        metricLabel:
+          type: string
+        scale:
+          type: string
+          enum: [nps, five, gri]
+        target:
+          type: [number, "null"]
+        baseline:
+          type: [number, "null"]
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendPoint"

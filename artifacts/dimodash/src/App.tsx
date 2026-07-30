@@ -1,48 +1,73 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { ThemeProvider } from '@/lib/theme-provider';
+import { AuthGuard } from '@/components/auth-guard';
+import { AppShell } from '@/components/app-shell';
 import NotFound from '@/pages/not-found';
-import { Route, Switch, Router as WouterRouter } from 'wouter';
+import LoginPage from '@/pages/login';
+import OverviewPage from '@/pages/overview';
+import PropertiesPage from '@/pages/properties';
+import SentimentPage from '@/pages/sentiment';
+import RestaurantsPage from '@/pages/restaurants';
+import FacilitiesPage from '@/pages/facilities';
+import ResponsesPage from '@/pages/responses';
+import QualityPage from '@/pages/quality/index';
+import QualityProjectPage from '@/pages/quality/project';
+import UploadPage from '@/pages/upload';
+import SettingsPage from '@/pages/settings';
+import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
-function Home() {
+function AuthenticatedRoutes() {
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-background">
-      <div className="text-center max-w-md px-6">
-        <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-xl bg-primary text-primary-foreground text-2xl font-bold">
-          D
-        </div>
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">
-          DimoDash
-        </h1>
-        <p className="mt-3 text-muted-foreground">
-          Your project is set up and ready. Content and features will appear
-          here as they're added.
-        </p>
-      </div>
-    </div>
+    <AuthGuard>
+      <AppShell>
+        <Switch>
+          <Route path="/" component={OverviewPage} />
+          <Route path="/properties" component={PropertiesPage} />
+          <Route path="/sentiment" component={SentimentPage} />
+          <Route path="/restaurants" component={RestaurantsPage} />
+          <Route path="/facilities" component={FacilitiesPage} />
+          <Route path="/responses" component={ResponsesPage} />
+          <Route path="/quality" component={QualityPage} />
+          <Route path="/quality/:id" component={QualityProjectPage} />
+          <Route path="/upload" component={UploadPage} />
+          <Route path="/settings" component={SettingsPage} />
+          <Route component={NotFound} />
+        </Switch>
+      </AppShell>
+    </AuthGuard>
   );
 }
 
 function Router() {
-  return (
-    <Switch>
-      <Route path="/" component={Home} />
-      <Route component={NotFound} />
-    </Switch>
-  );
+  const [location] = useLocation();
+  if (location === '/login') {
+    return <LoginPage />;
+  }
+  return <AuthenticatedRoutes />;
 }
 
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-          <Router />
-        </WouterRouter>
-        <Toaster />
-      </TooltipProvider>
+      <ThemeProvider>
+        <TooltipProvider>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <Router />
+          </WouterRouter>
+          <Toaster />
+        </TooltipProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

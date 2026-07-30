@@ -91,6 +91,43 @@ const COMMENT_BANK: Array<{ good: boolean; text: string }> = [
 
 const CHANNELS = ["Google", "Booking.com", "TripAdvisor", "Expedia"];
 
+/** Names of the seeded placeholder hotels (used to recognize/remove them). */
+export const SAMPLE_PROPERTY_NAMES = new Set(
+  PROPERTIES.map((p) => p.name.toLowerCase()),
+);
+
+async function hasRealDataForProperty(propertyId: number): Promise<boolean> {
+  const checks = await Promise.all([
+    db.select({ id: surveysTable.id }).from(surveysTable).where(eq(surveysTable.propertyId, propertyId)).limit(1),
+    db.select({ id: reviewsTable.id }).from(reviewsTable).where(eq(reviewsTable.propertyId, propertyId)).limit(1),
+    db.select({ id: griSnapshotsTable.id }).from(griSnapshotsTable).where(eq(griSnapshotsTable.propertyId, propertyId)).limit(1),
+    db.select({ id: qiProjectsTable.id }).from(qiProjectsTable).where(eq(qiProjectsTable.propertyId, propertyId)).limit(1),
+  ]);
+  return checks.some((rows) => rows.length > 0);
+}
+
+/**
+ * Remove all sample rows AND the seeded placeholder "Dimora ..." hotels,
+ * as long as those hotels hold no real (uploaded) data. Real properties,
+ * areas, and users are never touched.
+ */
+export async function purgeSampleData(): Promise<void> {
+  await db.delete(surveysTable).where(eq(surveysTable.isSample, true));
+  await db.delete(reviewsTable).where(eq(reviewsTable.isSample, true));
+  await db.delete(griSnapshotsTable).where(eq(griSnapshotsTable.isSample, true));
+  await db.delete(qiProjectsTable).where(eq(qiProjectsTable.isSample, true));
+
+  const props = await db.select().from(propertiesTable);
+  for (const prop of props) {
+    if (!SAMPLE_PROPERTY_NAMES.has(prop.name.toLowerCase())) continue;
+    // Keep any seeded hotel that has since accumulated real data
+    if (await hasRealDataForProperty(prop.id)) continue;
+    await db.delete(restaurantsTable).where(eq(restaurantsTable.propertyId, prop.id));
+    await db.delete(propertiesTable).where(eq(propertiesTable.id, prop.id));
+    logger.info({ property: prop.name }, "Removed seeded placeholder hotel");
+  }
+}
+
 function fmt(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -106,6 +143,7 @@ export async function seedIfEmpty(): Promise<void> {
   const areaByName = new Map(areaRows.map((a) => [a.name, a]));
 
   let propRows = await db.select().from(propertiesTable);
+  const freshInstall = propRows.length === 0;
   if (propRows.length === 0) {
     propRows = await db
       .insert(propertiesTable)
@@ -162,9 +200,28 @@ export async function seedIfEmpty(): Promise<void> {
     await db.delete(griSnapshotsTable).where(eq(griSnapshotsTable.isSample, true));
   }
 
-  // --- Sample data (only when no surveys exist yet) ---
+  // --- Self-heal: once real (uploaded) data exists, sample data and the
+  // seeded placeholder hotels must never linger or come back ---
+  const realSurvey = await db
+    .select({ id: surveysTable.id })
+    .from(surveysTable)
+    .where(eq(surveysTable.isSample, false))
+    .limit(1);
+  const realReview = await db
+    .select({ id: reviewsTable.id })
+    .from(reviewsTable)
+    .where(eq(reviewsTable.isSample, false))
+    .limit(1);
+  if (realSurvey.length > 0 || realReview.length > 0) {
+    await purgeSampleData();
+    return;
+  }
+
+  // --- Sample data (only on a fresh install with no surveys yet; a cleared
+  // database that still has properties is respected, not re-seeded) ---
   const existingSurveys = await db.select().from(surveysTable).limit(1);
   if (existingSurveys.length > 0) return;
+  if (!freshInstall) return;
 
   logger.info("Seeding DimoDash sample data (ReviewPro model)...");
 

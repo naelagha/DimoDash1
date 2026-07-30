@@ -17,11 +17,16 @@ export default function SentimentPage() {
     </div>;
   }
 
+  // Zero-value slices break Recharts pie rendering (a single remaining slice
+  // with a paddingAngle degenerates and draws nothing), so drop them and only
+  // pad when there is more than one slice.
   const pieData = [
     { name: 'Positive', value: sentiment.breakdown.positive, color: '#10b981' },
     { name: 'Neutral', value: sentiment.breakdown.neutral, color: '#94a3b8' },
     { name: 'Negative', value: sentiment.breakdown.negative, color: '#f43f5e' },
-  ];
+  ].filter((s) => s.value > 0);
+
+  const paretoData = sentiment.priorities.filter((p) => p.negativeMentions > 0);
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -36,19 +41,23 @@ export default function SentimentPage() {
             <CardTitle>Overall Sentiment</CardTitle>
           </CardHeader>
           <CardContent className="flex justify-center items-center h-[300px]">
-             <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                  {pieData.map((entry, index) => (
-                    <PieCell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip 
-                  contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
-                  itemStyle={{ color: 'var(--foreground)' }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            {pieData.length === 0 ? (
+              <div className="text-muted-foreground text-sm">No comments in this period yet.</div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={pieData.length > 1 ? 5 : 0} dataKey="value">
+                    {pieData.map((entry, index) => (
+                      <PieCell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip 
+                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
+                    itemStyle={{ color: 'var(--foreground)' }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
@@ -58,21 +67,27 @@ export default function SentimentPage() {
           </CardHeader>
           <CardContent>
             <div className="h-[300px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={sentiment.priorities} layout="vertical" margin={{ top: 0, right: 0, left: 40, bottom: 0 }}>
-                  <XAxis type="number" hide />
-                  <YAxis dataKey="label" type="category" axisLine={false} tickLine={false} tick={{fill: 'var(--foreground)'}} width={120} />
-                  <Tooltip 
-                    cursor={{fill: 'var(--muted)'}}
-                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
-                  />
-                  <Bar dataKey="negativeMentions" name="Negative Mentions" radius={[0, 4, 4, 0]}>
-                    {sentiment.priorities.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={index < 3 ? '#f43f5e' : '#fb7185'} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {paretoData.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
+                  No negative themes in this period. Excellent!
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={paretoData} layout="vertical" margin={{ top: 0, right: 0, left: 40, bottom: 0 }}>
+                    <XAxis type="number" hide allowDecimals={false} domain={[0, 'dataMax']} />
+                    <YAxis dataKey="label" type="category" axisLine={false} tickLine={false} tick={{fill: 'var(--foreground)'}} width={120} />
+                    <Tooltip 
+                      cursor={{fill: 'var(--muted)'}}
+                      contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
+                    />
+                    <Bar dataKey="negativeMentions" name="Negative Mentions" radius={[0, 4, 4, 0]}>
+                      {paretoData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={index < 3 ? '#f43f5e' : '#fb7185'} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </CardContent>
         </Card>

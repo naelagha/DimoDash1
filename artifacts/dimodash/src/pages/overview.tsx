@@ -37,7 +37,17 @@ export default function OverviewPage() {
     });
   };
 
-  const chartData = overview.trends[selectedMetric as keyof typeof overview.trends] || [];
+  // The API returns fixed time buckets with `value: null` when a bucket has
+  // no data; Recharts draws nothing across nulls, so keep only real points.
+  const rawTrend = overview.trends[selectedMetric as keyof typeof overview.trends] || [];
+  const chartData = rawTrend.filter((p) => p.value !== null && p.value !== undefined);
+  const METRIC_DOMAINS: Record<string, [number, number]> = {
+    nps: [-100, 100],
+    gri: [0, 100],
+    problemResolution: [0, 5],
+    cleanliness: [0, 5],
+  };
+  const yDomain = METRIC_DOMAINS[selectedMetric] ?? [0, 100];
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -93,17 +103,23 @@ export default function OverviewPage() {
           </CardHeader>
           <CardContent>
             <div className="h-[300px] mt-4 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData}>
-                  <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} domain={['auto', 'auto']} />
-                  <RechartsTooltip 
-                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
-                    itemStyle={{ color: 'var(--foreground)' }}
-                  />
-                  <Line type="monotone" dataKey="value" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4, fill: 'var(--primary)' }} activeDot={{ r: 6 }} />
-                </LineChart>
-              </ResponsiveContainer>
+              {chartData.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
+                  No data for this metric yet.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData}>
+                    <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} domain={yDomain} allowDataOverflow />
+                    <RechartsTooltip 
+                      contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px' }}
+                      itemStyle={{ color: 'var(--foreground)' }}
+                    />
+                    <Line type="monotone" dataKey="value" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4, fill: 'var(--primary)' }} activeDot={{ r: 6 }} isAnimationActive={chartData.length > 1} label={chartData.length === 1 ? { position: 'top', fill: 'var(--foreground)', fontSize: 14, fontWeight: 600 } : undefined} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </CardContent>
         </Card>

@@ -22,6 +22,7 @@ import {
   type AuthedUser,
 } from "../middlewares/auth";
 import { classifySentiment } from "../lib/sentiment";
+import { purgeSampleData } from "../lib/seed";
 
 const router: IRouter = Router();
 
@@ -481,9 +482,7 @@ router.get("/data-status", requireAuth, async (_req, res): Promise<void> => {
 });
 
 router.delete("/sample-data", requireAdmin, async (_req, res): Promise<void> => {
-  await db.delete(surveysTable).where(eq(surveysTable.isSample, true));
-  await db.delete(reviewsTable).where(eq(reviewsTable.isSample, true));
-  await db.delete(griSnapshotsTable).where(eq(griSnapshotsTable.isSample, true));
+  await purgeSampleData();
   res.json({ message: "Sample data cleared" });
 });
 

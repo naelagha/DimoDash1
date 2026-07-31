@@ -128,6 +128,60 @@ export async function purgeSampleData(): Promise<void> {
   }
 }
 
+/**
+ * One-time cleanup of legacy placeholder hotels that predate the real
+ * ReviewPro "GRI Summary" import (July 2026). Idempotent and name-based:
+ * runs on every boot, no-ops once the placeholders are gone or when the
+ * PMS-backed target hotel does not exist yet.
+ *
+ * - Duplicate placeholders are MERGED into the PMS-ID-backed hotel (all
+ *   attached surveys/reviews/snapshots/restaurants/QI projects are moved).
+ * - Orphaned placeholders with no real counterpart are deleted along with
+ *   their placeholder data (cascade).
+ */
+const PLACEHOLDER_MERGES: Array<{ from: string; toPmsId: string }> = [
+  { from: "Beach Rotana Abu Dhabi", toPmsId: "AUHBR" }, // -> Beach Rotana
+  { from: "Amwaj Rotana Dubai", toPmsId: "DXBAR" }, // -> Amwaj Rotana
+];
+const PLACEHOLDER_ORPHANS = [
+  "Yas Island Rotana",
+  "Centro Yas Island",
+  "Media Rotana Dubai",
+];
+
+export async function cleanupPlaceholderHotels(): Promise<void> {
+  const props = await db.select().from(propertiesTable);
+  const byName = new Map(props.map((p) => [p.name.toLowerCase(), p]));
+  const byPmsId = new Map(
+    props.filter((p) => p.pmsId).map((p) => [p.pmsId!.toUpperCase(), p]),
+  );
+
+  for (const { from, toPmsId } of PLACEHOLDER_MERGES) {
+    const src = byName.get(from.toLowerCase());
+    const dst = byPmsId.get(toPmsId);
+    // Only merge when both sides exist and are distinct rows
+    if (!src || !dst || src.id === dst.id || src.pmsId) continue;
+    await db.update(surveysTable).set({ propertyId: dst.id }).where(eq(surveysTable.propertyId, src.id));
+    await db.update(reviewsTable).set({ propertyId: dst.id }).where(eq(reviewsTable.propertyId, src.id));
+    await db.update(griSnapshotsTable).set({ propertyId: dst.id }).where(eq(griSnapshotsTable.propertyId, src.id));
+    await db.update(restaurantsTable).set({ propertyId: dst.id }).where(eq(restaurantsTable.propertyId, src.id));
+    await db.update(qiProjectsTable).set({ propertyId: dst.id }).where(eq(qiProjectsTable.propertyId, src.id));
+    if (src.hasRestaurant && !dst.hasRestaurant) {
+      await db.update(propertiesTable).set({ hasRestaurant: true }).where(eq(propertiesTable.id, dst.id));
+    }
+    await db.delete(propertiesTable).where(eq(propertiesTable.id, src.id));
+    logger.info({ from: src.name, to: dst.name }, "Merged placeholder hotel into PMS-backed hotel");
+  }
+
+  for (const name of PLACEHOLDER_ORPHANS) {
+    const prop = byName.get(name.toLowerCase());
+    // Never touch a row that has since acquired a real PMS ID
+    if (!prop || prop.pmsId) continue;
+    await db.delete(propertiesTable).where(eq(propertiesTable.id, prop.id));
+    logger.info({ property: prop.name }, "Deleted orphaned placeholder hotel");
+  }
+}
+
 function fmt(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -180,6 +234,9 @@ export async function seedIfEmpty(): Promise<void> {
 
   await getAppSettings(); // creates default settings/NPS bands row
   await getIndicators(); // seeds the core supporting indicators
+
+  // One-time merge/removal of legacy placeholder hotels (post-real-import)
+  await cleanupPlaceholderHotels();
 
   // --- Purge legacy-format sample data (pre-metric-overhaul rows have no
   // sentiment classification and no GRI snapshots), then reseed fresh ---

@@ -15,6 +15,8 @@ export default function UploadPage() {
   const [headers, setHeaders] = useState<string[]>([]);
   const [parsedData, setParsedData] = useState<any[]>([]);
   const [localMapping, setLocalMapping] = useState<Record<string, string>>({});
+  const [rawRows, setRawRows] = useState<string[][]>([]);
+  const [headerRowIndex, setHeaderRowIndex] = useState(0);
   
   const { data: mappingData } = useGetMapping(feedType, { query: { queryKey: getGetMappingQueryKey(feedType) } });
   const saveMapping = useSaveMapping();
@@ -71,33 +73,81 @@ export default function UploadPage() {
     return null;
   };
 
+  /**
+   * Find the most plausible header row within the first few rows.
+   * Exports from tools like ReviewPro often start with a title/banner line
+   * (e.g. "Reviews / Results") with mostly empty cells — that must not be
+   * mistaken for the header.
+   */
+  const detectHeaderRow = (rows: string[][]): number => {
+    const limit = Math.min(rows.length, 10);
+    for (let i = 0; i < limit; i++) {
+      const cells = rows[i].map(c => (c ?? "").trim());
+      const nonEmpty = cells.filter(c => c !== "").length;
+      if (cells.length === 0 || nonEmpty === 0) continue;
+      const majorityFilled = nonEmpty >= Math.max(2, Math.ceil(cells.length / 2));
+      const hasKnownField = cells.some(c => c !== "" && autoMapHeader(c) !== null);
+      if (majorityFilled && hasKnownField) return i;
+    }
+    return 0;
+  };
+
+  /** Build headers + row objects treating rows[index] as the header row. */
+  const applyHeaderRow = (rows: string[][], index: number) => {
+    const headerCells = (rows[index] ?? []).map(c => (c ?? "").trim());
+    // Ensure non-empty, unique header names
+    const seen = new Map<string, number>();
+    const fields = headerCells.map((c, i) => {
+      let name = c !== "" ? c : `Column ${i + 1}`;
+      const count = seen.get(name) ?? 0;
+      seen.set(name, count + 1);
+      if (count > 0) name = `${name} (${count + 1})`;
+      return name;
+    });
+
+    const dataRows = rows.slice(index + 1).map(r => {
+      const obj: Record<string, any> = {};
+      fields.forEach((f, i) => { obj[f] = r[i] ?? ""; });
+      return obj;
+    });
+
+    setHeaderRowIndex(index);
+    setHeaders(fields);
+    setParsedData(dataRows);
+
+    // Init mapping: saved mapping first, then auto-map the rest
+    const mapping: Record<string, string> = {};
+    for (const header of fields) {
+      const saved = mappingData?.mapping?.[header];
+      const auto = autoMapHeader(header);
+      // A previously saved mapping could have wrongly captured a
+      // "Response Date" column as the main date; the auto-mapper now
+      // knows better, so let it correct that specific stale case.
+      const staleSavedDate = saved === "date" && auto === "respondedDate";
+      if (saved && saved !== "ignore" && !staleSavedDate) mapping[header] = saved;
+      else if (auto) mapping[header] = auto;
+    }
+    setLocalMapping(mapping);
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const uploaded = e.target.files?.[0];
     if (!uploaded) return;
     setFile(uploaded);
     setImportResult(null);
 
-    Papa.parse(uploaded, {
-      header: true,
+    Papa.parse<string[]>(uploaded, {
+      header: false,
       skipEmptyLines: true,
       complete: (results) => {
-        const fields = results.meta.fields ?? [];
-        setHeaders(fields);
-        setParsedData(results.data);
-
-        // Init mapping: saved mapping first, then auto-map the rest
-        const mapping: Record<string, string> = {};
-        for (const header of fields) {
-          const saved = mappingData?.mapping?.[header];
-          const auto = autoMapHeader(header);
-          // A previously saved mapping could have wrongly captured a
-          // "Response Date" column as the main date; the auto-mapper now
-          // knows better, so let it correct that specific stale case.
-          const staleSavedDate = saved === "date" && auto === "respondedDate";
-          if (saved && saved !== "ignore" && !staleSavedDate) mapping[header] = saved;
-          else if (auto) mapping[header] = auto;
+        const rows = (results.data as string[][]).filter(r => Array.isArray(r));
+        setRawRows(rows);
+        if (rows.length === 0) {
+          setHeaders([]);
+          setParsedData([]);
+          return;
         }
-        setLocalMapping(mapping);
+        applyHeaderRow(rows, detectHeaderRow(rows));
       }
     });
   };
@@ -194,6 +244,30 @@ export default function UploadPage() {
             <CardDescription>Map your CSV columns to the DimoDash data model. Columns were auto-matched where possible - review before importing.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            <div className="flex items-center justify-between gap-4 rounded-md border bg-muted/40 px-4 py-3">
+              <p className="text-sm text-muted-foreground">
+                Using <span className="font-semibold text-foreground">row {headerRowIndex + 1}</span> as column headers
+                {headerRowIndex > 0 && <> — {headerRowIndex} row{headerRowIndex > 1 ? "s" : ""} above it will be discarded</>}.
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-muted-foreground whitespace-nowrap">Header row:</span>
+                <Select
+                  value={String(headerRowIndex)}
+                  onValueChange={(val) => applyHeaderRow(rawRows, Number(val))}
+                >
+                  <SelectTrigger className="w-64">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {rawRows.slice(0, 10).map((row, i) => (
+                      <SelectItem key={i} value={String(i)}>
+                        Row {i + 1}: {row.filter(c => (c ?? "").trim() !== "").slice(0, 3).join(", ").slice(0, 40) || "(empty)"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
             <div className="border rounded-md overflow-hidden">
               <Table>
                 <TableHeader className="bg-muted/50">

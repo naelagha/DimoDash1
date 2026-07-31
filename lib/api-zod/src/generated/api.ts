@@ -339,7 +339,7 @@ export const UpdateSettingsResponse = zod.object({
 
 
 export const GetMappingParams = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews'])
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary'])
 })
 
 export const GetMappingResponse = zod.object({
@@ -349,7 +349,7 @@ export const GetMappingResponse = zod.object({
 
 
 export const SaveMappingParams = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews'])
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary'])
 })
 
 export const SaveMappingBody = zod.object({
@@ -363,7 +363,7 @@ export const SaveMappingResponse = zod.object({
 
 
 export const ImportRowsBody = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews']),
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary']),
   "rows": zod.array(zod.record(zod.string(), zod.unknown()))
 })
 

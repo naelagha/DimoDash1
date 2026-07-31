@@ -33,6 +33,8 @@ export const DEFAULT_PROPERTY_TARGETS: PropertyTargets = {
 export const propertiesTable = pgTable("properties", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),
+  /** ReviewPro/PMS hotel code (e.g. "AMR"); null when the source has none */
+  pmsId: text("pms_id").unique(),
   areaId: integer("area_id")
     .notNull()
     .references(() => areasTable.id, { onDelete: "cascade" }),

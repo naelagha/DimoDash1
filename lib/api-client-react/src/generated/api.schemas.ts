@@ -191,6 +191,7 @@ export type ImportInputFeedType = typeof ImportInputFeedType[keyof typeof Import
 export const ImportInputFeedType = {
   surveys: 'surveys',
   reviews: 'reviews',
+  griSummary: 'griSummary',
 } as const;
 
 export type ImportInputRowsItem = { [key: string]: unknown };

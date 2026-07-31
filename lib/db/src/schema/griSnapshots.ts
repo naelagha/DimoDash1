@@ -25,6 +25,14 @@ export const griSnapshotsTable = pgTable("gri_snapshots", {
   ),
   snapshotDate: date("snapshot_date", { mode: "string" }).notNull(),
   gri: real("gri").notNull(), // 0-100
+  /** GRI point change vs prior period (null = no prior comparison) */
+  griChange: real("gri_change"),
+  /** Total review count in the reporting period (GRI Summary imports) */
+  reviewsCount: integer("reviews_count"),
+  reviewsChange: integer("reviews_change"),
+  /** Mention rate percentage 0-100 (GRI Summary imports) */
+  mentionRate: real("mention_rate"),
+  mentionRateChange: real("mention_rate_change"),
   isSample: boolean("is_sample").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()

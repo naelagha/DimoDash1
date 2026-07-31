@@ -48,6 +48,20 @@ function score5(v: unknown): number | null {
   return null;
 }
 
+/**
+ * Loose numeric parser for ReviewPro rollup cells: strips a trailing "%",
+ * a leading "+", and thousands separators; "-" (no prior comparison) and
+ * blanks return null.
+ */
+function numLoose(v: unknown): number | null {
+  if (v == null) return null;
+  const s = String(v).trim();
+  if (!s || s === "-" || s === "–") return null;
+  const cleaned = s.replace(/%$/, "").replace(/^\+/, "").replace(/,/g, "");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
 function bool(v: unknown): boolean | null {
   if (v == null || v === "") return null;
   if (typeof v === "boolean") return v;
@@ -74,10 +88,24 @@ function isoDate(v: unknown): string | null {
     const d = new Date(Date.UTC(Number(y), month - 1, day));
     if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
   }
+  // "31 Jul 2026" / "31 July 2026" — parse explicitly, no TZ conversion
+  const mn = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/);
+  if (mn) {
+    const month = MONTHS[mn[2]!.slice(0, 3).toLowerCase()];
+    const day = Number(mn[1]);
+    if (month && day >= 1 && day <= 31) {
+      return `${mn[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
   const d = new Date(s);
   if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
   return null;
 }
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
 
 const CHANNEL_ALIASES: Record<string, string> = {
   google: "Google",
@@ -198,12 +226,21 @@ async function resolveRestaurant(
   return created!.id;
 }
 
+interface GriSnapshotExtras {
+  griChange?: number | null;
+  reviewsCount?: number | null;
+  reviewsChange?: number | null;
+  mentionRate?: number | null;
+  mentionRateChange?: number | null;
+}
+
 async function upsertGriSnapshot(
   propertyId: number,
   restaurantId: number | null,
   date: string,
   gri: number,
-): Promise<void> {
+  extras: GriSnapshotExtras = {},
+): Promise<{ created: boolean }> {
   const conds = [
     eq(griSnapshotsTable.propertyId, propertyId),
     eq(griSnapshotsTable.snapshotDate, date),
@@ -218,17 +255,19 @@ async function upsertGriSnapshot(
   if (existing[0]) {
     await db
       .update(griSnapshotsTable)
-      .set({ gri, isSample: false })
+      .set({ gri, isSample: false, ...extras })
       .where(eq(griSnapshotsTable.id, existing[0].id));
-  } else {
-    await db.insert(griSnapshotsTable).values({
-      propertyId,
-      restaurantId,
-      snapshotDate: date,
-      gri,
-      isSample: false,
-    });
+    return { created: false };
   }
+  await db.insert(griSnapshotsTable).values({
+    propertyId,
+    restaurantId,
+    snapshotDate: date,
+    gri,
+    isSample: false,
+    ...extras,
+  });
+  return { created: true };
 }
 
 router.post("/imports", requireAuth, async (req, res): Promise<void> => {
@@ -271,6 +310,131 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
     }
     return candidates.length === 1 ? candidates[0]! : stripped;
   };
+
+  // GRI Summary rollup: one row per hotel with aggregate stats (no
+  // review/survey rows, no sentiment). Upserts the hotel (by PMS ID first,
+  // then name), sets its GRI target from "goal", and records a GRI snapshot.
+  if (feedType === "griSummary") {
+    const today = new Date().toISOString().slice(0, 10);
+    const allProps = await db.select().from(propertiesTable);
+    const byPmsId = new Map(
+      allProps.filter((p) => p.pmsId).map((p) => [p.pmsId!.toLowerCase(), p]),
+    );
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] as Record<string, unknown>;
+      // Canonicalize PMS IDs (trim + uppercase) so lookups, backfills and
+      // the DB unique constraint all agree on one form.
+      const pmsId = str(r["pmsId"])?.toUpperCase() ?? null;
+      const name = str(r["property"]);
+      const gri = numLoose(r["gri"]);
+      if (!name && !pmsId) {
+        skipped++;
+        errors.push({ row: i + 1, message: "Missing hotel name and PMS ID" });
+        continue;
+      }
+      if (gri == null || gri < 0 || gri > 100) {
+        skipped++;
+        errors.push({ row: i + 1, message: "Missing or unparseable Index (GRI) value" });
+        continue;
+      }
+
+      // Resolve hotel: PMS ID first, then name (auto-create like other feeds)
+      let propertyId: number | null = null;
+      let resolvedName = name ?? pmsId!;
+      const byCode = pmsId ? byPmsId.get(pmsId.toLowerCase()) : undefined;
+      if (byCode) {
+        if (user.role === "vp" && byCode.areaId !== user.areaId) {
+          skipped++;
+          errors.push({ row: i + 1, message: "Property not found in your area" });
+          continue;
+        }
+        propertyId = byCode.id;
+        resolvedName = byCode.name;
+        matchedProps.add(byCode.name);
+      } else if (name) {
+        const resolved = await resolveProperty(name, str(r["area"]), propCache, user);
+        if (!resolved) {
+          skipped++;
+          errors.push({
+            row: i + 1,
+            message:
+              user.role === "vp"
+                ? "Property not found in your area"
+                : "Could not resolve property/area",
+          });
+          continue;
+        }
+        propertyId = resolved.id;
+        resolvedName = resolved.name;
+        if (resolved.created) createdProps.add(resolved.name);
+        else matchedProps.add(resolved.name);
+        // Backfill the PMS ID onto the hotel when the row provides one.
+        // Only cache when the update actually stored it, and report (not
+        // abort on) unique-constraint conflicts.
+        if (pmsId) {
+          try {
+            const backfilled = await db
+              .update(propertiesTable)
+              .set({ pmsId })
+              .where(and(eq(propertiesTable.id, propertyId), isNull(propertiesTable.pmsId)))
+              .returning();
+            if (backfilled[0]) byPmsId.set(pmsId.toLowerCase(), backfilled[0]);
+          } catch {
+            errors.push({
+              row: i + 1,
+              message: `PMS ID "${pmsId}" is already assigned to another hotel — kept on the existing hotel`,
+            });
+          }
+        }
+      } else {
+        skipped++;
+        errors.push({ row: i + 1, message: `Unknown PMS ID "${pmsId}" and no hotel name` });
+        continue;
+      }
+
+      // Goal column = the hotel's real GRI target (replaces the default 85)
+      const goal = numLoose(r["goal"]);
+      if (goal != null && goal >= 0 && goal <= 100) {
+        const prop = (await db.select().from(propertiesTable).where(eq(propertiesTable.id, propertyId)))[0]!;
+        if (prop.targets.gri !== goal) {
+          await db
+            .update(propertiesTable)
+            .set({ targets: { ...prop.targets, gri: goal } })
+            .where(eq(propertiesTable.id, propertyId));
+        }
+      }
+
+      const date = isoDate(r["date"]) ?? today;
+      const { created } = await upsertGriSnapshot(propertyId, null, date, gri, {
+        griChange: numLoose(r["griChange"]),
+        reviewsCount: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
+        reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
+        mentionRate: numLoose(r["mentions"]),
+        mentionRateChange: numLoose(r["mentionsChange"]),
+      });
+      if (created) inserted++;
+      else updated++;
+
+      // Flag name-only matches so the user can review them
+      if (!pmsId) {
+        errors.push({
+          row: i + 1,
+          message: `No PMS ID — matched/created by hotel name "${resolvedName}" (review this match)`,
+        });
+      }
+    }
+    res.json(
+      ImportRowsResponse.parse({
+        inserted,
+        updated,
+        skipped,
+        propertiesCreated: [...createdProps],
+        propertiesMatched: matchedProps.size,
+        errors: errors.slice(0, 80),
+      }),
+    );
+    return;
+  }
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i] as Record<string, unknown>;

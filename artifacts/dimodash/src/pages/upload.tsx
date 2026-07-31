@@ -9,14 +9,49 @@ import { useQueryClient } from "@tanstack/react-query";
 import Papa from "papaparse";
 import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle } from "lucide-react";
 
+type FeedType = "surveys" | "reviews" | "griSummary";
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+/**
+ * Parse "31 Jul 2026" / "31 July 2026" / "31/07/2026" style dates into a
+ * YYYY-MM-DD string WITHOUT going through Date/UTC conversion (which can
+ * shift the day depending on the browser's time zone).
+ */
+function parseDayMonthYear(s: string): string | null {
+  const named = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/);
+  if (named) {
+    const month = MONTHS[named[2]!.slice(0, 3).toLowerCase()];
+    const day = Number(named[1]);
+    if (month && day >= 1 && day <= 31) {
+      return `${named[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  const numeric = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (numeric) {
+    const day = Number(numeric[1]);
+    const month = Number(numeric[2]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${numeric[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  return null;
+}
+
 export default function UploadPage() {
-  const [feedType, setFeedType] = useState<"surveys" | "reviews">("surveys");
+  const [feedType, setFeedType] = useState<FeedType>("surveys");
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
   const [parsedData, setParsedData] = useState<any[]>([]);
   const [localMapping, setLocalMapping] = useState<Record<string, string>>({});
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [headerRowIndex, setHeaderRowIndex] = useState(0);
+  const [reportDate, setReportDate] = useState<string | null>(null);
   
   const { data: mappingData } = useGetMapping(feedType, { query: { queryKey: getGetMappingQueryKey(feedType) } });
   const saveMapping = useSaveMapping();
@@ -35,7 +70,13 @@ export default function UploadPage() {
     "date", "property", "area", "channel", "rating", 
     "reviewText", "responded", "respondedDate", "restaurant", "gri"
   ];
-  const targetFields = feedType === "surveys" ? surveyFields : reviewFields;
+  const griSummaryFields = [
+    "pmsId", "property", "area", "gri", "griChange", "reviews",
+    "reviewsChange", "mentions", "mentionsChange", "goal", "date"
+  ];
+  const targetFields =
+    feedType === "surveys" ? surveyFields :
+    feedType === "reviews" ? reviewFields : griSummaryFields;
 
   /** Best-effort auto-mapping of a CSV header to a schema field. */
   const autoMapHeader = (header: string): string | null => {
@@ -61,7 +102,12 @@ export default function UploadPage() {
       [/^reviewtext/, "reviewText"],
       [/^responded$/, "responded"],
       [/^(restaurant|outlet)$/, "restaurant"],
+      [/^(pmsid|hotelcode|propertycode|code)$/, "pmsId"],
+      [/^(gri|index)$/, "gri"],
       [/^gri/, "gri"],
+      [/^(reviews|reviewcount|totalreviews)$/, "reviews"],
+      [/^(mentions|mentionrate)$/, "mentions"],
+      [/^(goal|target|gritarget)$/, "goal"],
     ];
     for (const [re, field] of aliases) {
       if (re.test(h) && targetFields.includes(field)) return field;
@@ -80,7 +126,7 @@ export default function UploadPage() {
    * mistaken for the header.
    */
   const detectHeaderRow = (rows: string[][]): number => {
-    const limit = Math.min(rows.length, 10);
+    const limit = Math.min(rows.length, 15);
     for (let i = 0; i < limit; i++) {
       const cells = rows[i].map(c => (c ?? "").trim());
       const nonEmpty = cells.filter(c => c !== "").length;
@@ -105,11 +151,37 @@ export default function UploadPage() {
       return name;
     });
 
-    const dataRows = rows.slice(index + 1).map(r => {
+    // Data ends at the first fully-blank row after the header — anything
+    // beyond it is a footer block (repeated title, copyright, "Generated
+    // by ..." lines) and must not be imported.
+    const body: string[][] = [];
+    for (const r of rows.slice(index + 1)) {
+      const isBlank = r.every(c => (c ?? "").trim() === "");
+      if (isBlank) break;
+      body.push(r);
+    }
+    const dataRows = body.map(r => {
       const obj: Record<string, any> = {};
       fields.forEach((f, i) => { obj[f] = r[i] ?? ""; });
       return obj;
     });
+
+    // Metadata rows above the header often carry the report period, e.g.
+    // "Date Range: 01 Jul 2026 - 31 Jul 2026" — use its end date as the
+    // snapshot date for rollup (GRI Summary) imports.
+    let detectedDate: string | null = null;
+    for (const r of rows.slice(0, index)) {
+      const line = r.map(c => (c ?? "").trim()).filter(Boolean).join(" ");
+      const m = line.match(/date\s*range\s*:?\s*(.+?)\s*[-–]\s*(.+)$/i);
+      if (m) {
+        const parsed = parseDayMonthYear(m[2]!.trim());
+        if (parsed) {
+          detectedDate = parsed;
+          break;
+        }
+      }
+    }
+    setReportDate(detectedDate);
 
     setHeaderRowIndex(index);
     setHeaders(fields);
@@ -117,15 +189,29 @@ export default function UploadPage() {
 
     // Init mapping: saved mapping first, then auto-map the rest
     const mapping: Record<string, string> = {};
+    // Rollup reports repeat "Change" three times (after Index, Reviews and
+    // Mentions), so duplicate headers must be resolved by POSITION: each
+    // Change column belongs to the closest preceding base column.
+    let lastBase: string | null = null;
     for (const header of fields) {
+      const compact = header.toLowerCase().replace(/\s*\(\d+\)$/, "").replace(/[^a-z0-9]/g, "");
       const saved = mappingData?.mapping?.[header];
       const auto = autoMapHeader(header);
+      if (feedType === "griSummary" && /^change/.test(compact)) {
+        const target =
+          lastBase === "gri" ? "griChange" :
+          lastBase === "reviews" ? "reviewsChange" :
+          lastBase === "mentions" ? "mentionsChange" : null;
+        if (target) mapping[header] = target;
+        continue;
+      }
       // A previously saved mapping could have wrongly captured a
       // "Response Date" column as the main date; the auto-mapper now
       // knows better, so let it correct that specific stale case.
       const staleSavedDate = saved === "date" && auto === "respondedDate";
       if (saved && saved !== "ignore" && !staleSavedDate) mapping[header] = saved;
       else if (auto) mapping[header] = auto;
+      if (auto && ["gri", "reviews", "mentions"].includes(auto)) lastBase = auto;
     }
     setLocalMapping(mapping);
   };
@@ -138,7 +224,9 @@ export default function UploadPage() {
 
     Papa.parse<string[]>(uploaded, {
       header: false,
-      skipEmptyLines: true,
+      // Keep blank lines: the first fully-blank row after the data marks
+      // where a trailing footer block begins.
+      skipEmptyLines: false,
       complete: (results) => {
         const rows = (results.data as string[][]).filter(r => Array.isArray(r));
         setRawRows(rows);
@@ -164,15 +252,24 @@ export default function UploadPage() {
     });
 
     // 2. Transform rows based on mapping
-    const mappedRows = parsedData.map(row => {
-      const mappedRow: Record<string, any> = {};
-      Object.entries(localMapping).forEach(([header, target]) => {
-        if (target && target !== "ignore" && row[header] !== undefined) {
-          mappedRow[target] = row[header];
+    const mappedRows = parsedData
+      .map(row => {
+        const mappedRow: Record<string, any> = {};
+        Object.entries(localMapping).forEach(([header, target]) => {
+          if (target && target !== "ignore" && row[header] !== undefined) {
+            mappedRow[target] = row[header];
+          }
+        });
+        // Rollup imports: stamp each row with the report period's end date
+        // (detected from the file's "Date Range" metadata) when the file
+        // itself has no date column.
+        if (feedType === "griSummary" && !mappedRow.date && reportDate) {
+          mappedRow.date = reportDate;
         }
-      });
-      return mappedRow;
-    });
+        return mappedRow;
+      })
+      // Drop rows where every mapped cell is empty (stray separators)
+      .filter(row => Object.entries(row).some(([k, v]) => k !== "date" && String(v ?? "").trim() !== ""));
 
     // 3. Send to API
     try {
@@ -214,7 +311,20 @@ export default function UploadPage() {
             >
               Public Reviews & GRI
             </Button>
+            <Button 
+              variant={feedType === "griSummary" ? "default" : "outline"}
+              onClick={() => { setFeedType("griSummary"); setFile(null); setHeaders([]); setImportResult(null); }}
+              className="w-48"
+            >
+              GRI Summary
+            </Button>
           </div>
+          {feedType === "griSummary" && (
+            <p className="text-sm text-muted-foreground mt-3">
+              Hotel-level rollup report (one row per hotel: Index, Reviews, Mentions, Goal). Updates each
+              hotel's GRI score, volumes and GRI target — no review text or sentiment.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -248,6 +358,7 @@ export default function UploadPage() {
               <p className="text-sm text-muted-foreground">
                 Using <span className="font-semibold text-foreground">row {headerRowIndex + 1}</span> as column headers
                 {headerRowIndex > 0 && <> — {headerRowIndex} row{headerRowIndex > 1 ? "s" : ""} above it will be discarded</>}.
+                {reportDate && <> Report period end date detected: <span className="font-semibold text-foreground">{reportDate}</span>.</>}
               </p>
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground whitespace-nowrap">Header row:</span>
@@ -259,7 +370,7 @@ export default function UploadPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {rawRows.slice(0, 10).map((row, i) => (
+                    {rawRows.slice(0, 15).map((row, i) => (
                       <SelectItem key={i} value={String(i)}>
                         Row {i + 1}: {row.filter(c => (c ?? "").trim() !== "").slice(0, 3).join(", ").slice(0, 40) || "(empty)"}
                       </SelectItem>

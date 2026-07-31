@@ -636,7 +636,7 @@ components:
       required: true
       schema:
         type: string
-        enum: [surveys, reviews]
+        enum: [surveys, reviews, griSummary]
     AreaQuery:
       name: areaId
       in: query
@@ -898,7 +898,7 @@ components:
       properties:
         feedType:
           type: string
-          enum: [surveys, reviews]
+          enum: [surveys, reviews, griSummary]
         rows:
           type: array
           items:

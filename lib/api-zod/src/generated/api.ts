@@ -339,7 +339,7 @@ export const UpdateSettingsResponse = zod.object({
 
 
 export const GetMappingParams = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews', 'griSummary'])
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions'])
 })
 
 export const GetMappingResponse = zod.object({
@@ -349,7 +349,7 @@ export const GetMappingResponse = zod.object({
 
 
 export const SaveMappingParams = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews', 'griSummary'])
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions'])
 })
 
 export const SaveMappingBody = zod.object({
@@ -363,7 +363,7 @@ export const SaveMappingResponse = zod.object({
 
 
 export const ImportRowsBody = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews', 'griSummary']),
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions']),
   "rows": zod.array(zod.record(zod.string(), zod.unknown()))
 })
 
@@ -376,7 +376,19 @@ export const ImportRowsResponse = zod.object({
   "errors": zod.array(zod.object({
   "row": zod.number(),
   "message": zod.string()
-}))
+})),
+  "questionSummary": zod.object({
+  "periodStart": zod.string().nullish(),
+  "periodEnd": zod.string().nullish(),
+  "metrics": zod.array(zod.object({
+  "key": zod.string(),
+  "label": zod.string(),
+  "hotels": zod.number()
+})),
+  "commentsInserted": zod.number(),
+  "commentsUpdated": zod.number(),
+  "unmatchedPmsIds": zod.array(zod.string())
+}).optional().describe('Present only for surveyQuestions imports')
 })
 
 

@@ -12,6 +12,7 @@ import {
   getAppSettings,
   getIndicators,
   hotelGriInRange,
+  latestQuestionStatByProperty,
   parseAreaQuery,
   restaurantGriInRange,
   reviewsInRange,
@@ -33,6 +34,8 @@ import {
   npsOf,
   problemResolutionOf,
   round1,
+  statScoreChangeWeighted,
+  statScoreWeighted,
   statusFor,
 } from "../lib/metrics";
 import { detectThemes, THEME_DEFS, themeLabel } from "../lib/themes";
@@ -93,7 +96,7 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
   const ids = props.map((p) => p.id);
   const indicators = await getIndicators();
 
-  const [surveys, prevSurveys, reviews, prevReviews, gri, prevGri] =
+  const [surveys, prevSurveys, reviews, prevReviews, gri, prevGri, prStats] =
     await Promise.all([
       surveysInRange(ids, range.start, range.end),
       surveysInRange(ids, range.prevStart, range.prevEnd),
@@ -101,6 +104,7 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
       reviewsInRange(ids, range.prevStart, range.prevEnd),
       hotelGriInRange(ids, range.start, range.end),
       hotelGriInRange(ids, range.prevStart, range.prevEnd),
+      latestQuestionStatByProperty(ids, "problemResolution", range.start, range.end),
     ]);
 
   // Portfolio-level targets = mean of per-hotel targets in scope
@@ -115,7 +119,14 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
   const rB = bucketize(reviews, (r) => r.reviewDate, range.start, range.end, buckets);
 
   const npsVal = npsOf(surveys);
-  const prVal = problemResolutionOf(surveys);
+  // Problem Resolution: imported per-hotel aggregates (Results By Questions)
+  // take precedence over per-response survey means when present.
+  const prStatList = [...prStats.values()];
+  const prVal =
+    statScoreWeighted(prStatList) ?? problemResolutionOf(surveys);
+  const prDelta =
+    (prStatList.length > 0 ? statScoreChangeWeighted(prStatList) : null) ??
+    round1((problemResolutionOf(surveys) ?? 0) - (problemResolutionOf(prevSurveys) ?? 0));
   const cleanVal = cleanlinessOf(surveys);
   // GRI: explicit snapshots when present, otherwise derived from review
   // star ratings ((avg rating / 5) * 100).
@@ -137,7 +148,7 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
       label: "Problem Resolution",
       value: round1(prVal),
       target: round1(tPr),
-      delta: round1((prVal ?? 0) - (problemResolutionOf(prevSurveys) ?? 0)),
+      delta: round1(prDelta ?? 0),
       scale: "five",
       status: statusFor(prVal, tPr, targets.amberMarginPct),
       spark: sparkOf(sB.map(problemResolutionOf)),
@@ -253,10 +264,11 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
     const ps = surveys.filter((s) => s.propertyId === p.id);
     const pg = gri.filter((g) => g.propertyId === p.id);
     const prR = reviews.filter((r) => r.propertyId === p.id);
-    if (ps.length < 3) continue;
+    const prStat = prStats.get(p.id);
+    if (ps.length < 3 && !prStat) continue;
     const checks: Array<[string, string, number | null, number, string]> = [
       ["nps", "NPS", npsOf(ps), p.targets.nps, "band"],
-      ["problemResolution", "Problem Resolution", problemResolutionOf(ps), p.targets.problemResolution, "num"],
+      ["problemResolution", "Problem Resolution", prStat?.score ?? problemResolutionOf(ps), p.targets.problemResolution, "num"],
       ["cleanliness", "Cleanliness & Hygiene", cleanlinessOf(ps), p.targets.cleanliness, "num"],
       ["gri", "Global Review Index", griOrDerived(pg, prR), p.targets.gri, "num"],
     ];
@@ -309,10 +321,11 @@ router.get(
     const props = await scopedProperties(user, parseAreaQuery(req.query["areaId"]));
     const ids = props.map((p) => p.id);
     const indicators = await getIndicators();
-    const [surveys, reviews, gri] = await Promise.all([
+    const [surveys, reviews, gri, prStats] = await Promise.all([
       surveysInRange(ids, range.start, range.end),
       reviewsInRange(ids, range.start, range.end),
       hotelGriInRange(ids, range.start, range.end),
+      latestQuestionStatByProperty(ids, "problemResolution", range.start, range.end),
     ]);
     const rows = props
       .map((p) => {
@@ -320,7 +333,8 @@ router.get(
         const pr = reviews.filter((r) => r.propertyId === p.id);
         const pg = gri.filter((g) => g.propertyId === p.id);
         const nps = npsOf(ps);
-        const prv = problemResolutionOf(ps);
+        // Imported per-hotel aggregate takes precedence over survey mean
+        const prv = prStats.get(p.id)?.score ?? problemResolutionOf(ps);
         const cl = cleanlinessOf(ps);
         const g = griOrDerived(pg, pr);
         const indVals: Record<string, number | null> = {};

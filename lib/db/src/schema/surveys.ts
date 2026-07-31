@@ -41,6 +41,12 @@ export const surveysTable = pgTable("surveys", {
   /** OPERA PMS linkage (respondent-level extracts) */
   reservationId: text("reservation_id"),
   guestName: text("guest_name"),
+  /** Room number (Results By Questions comment imports) */
+  roomNumber: text("room_number"),
+  /** ISO-639 language code of the comment, e.g. "en", "ar", "ru" */
+  language: text("language"),
+  /** Guest had a problem: did they report it to staff? (null = unknown/NA) */
+  problemReported: boolean("problem_reported"),
   isSample: boolean("is_sample").notNull().default(false),
   recoveryStatus: text("recovery_status").notNull().default("open"), // open | responded
   recoveryOwner: text("recovery_owner"),

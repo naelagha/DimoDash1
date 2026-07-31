@@ -8,8 +8,9 @@ import { useGetMapping, getGetMappingQueryKey, useSaveMapping, useImportRows, us
 import { useQueryClient } from "@tanstack/react-query";
 import Papa from "papaparse";
 import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle } from "lucide-react";
+import { parseQuestionFile, toImportRows, type ParsedQuestionFile } from "@/lib/questionBlocks";
 
-type FeedType = "surveys" | "reviews" | "griSummary";
+type FeedType = "surveys" | "reviews" | "griSummary" | "surveyQuestions";
 
 const MONTHS: Record<string, number> = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
@@ -52,6 +53,7 @@ export default function UploadPage() {
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [headerRowIndex, setHeaderRowIndex] = useState(0);
   const [reportDate, setReportDate] = useState<string | null>(null);
+  const [questionFile, setQuestionFile] = useState<ParsedQuestionFile | null>(null);
   
   const { data: mappingData } = useGetMapping(feedType, { query: { queryKey: getGetMappingQueryKey(feedType) } });
   const saveMapping = useSaveMapping();
@@ -233,8 +235,18 @@ export default function UploadPage() {
         if (rows.length === 0) {
           setHeaders([]);
           setParsedData([]);
+          setQuestionFile(null);
           return;
         }
+        if (feedType === "surveyQuestions") {
+          // Block-structured "Results By Questions" export: repeating
+          // headers and sub-sections — no single header row to map.
+          setHeaders([]);
+          setParsedData([]);
+          setQuestionFile(parseQuestionFile(rows));
+          return;
+        }
+        setQuestionFile(null);
         applyHeaderRow(rows, detectHeaderRow(rows));
       }
     });
@@ -242,6 +254,21 @@ export default function UploadPage() {
 
   const handleMappingChange = (header: string, targetField: string) => {
     setLocalMapping(prev => ({ ...prev, [header]: targetField }));
+  };
+
+  const handleImportQuestions = async () => {
+    if (!questionFile) return;
+    try {
+      const result = await importRows.mutateAsync({
+        data: { feedType: "surveyQuestions", rows: toImportRows(questionFile) },
+      });
+      setImportResult(result);
+      setQuestionFile(null);
+      queryClient.invalidateQueries({ queryKey: getGetDataStatusQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetOverviewQueryKey({}) });
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleImport = async () => {
@@ -313,12 +340,26 @@ export default function UploadPage() {
             </Button>
             <Button 
               variant={feedType === "griSummary" ? "default" : "outline"}
-              onClick={() => { setFeedType("griSummary"); setFile(null); setHeaders([]); setImportResult(null); }}
+              onClick={() => { setFeedType("griSummary"); setFile(null); setHeaders([]); setImportResult(null); setQuestionFile(null); }}
               className="w-48"
             >
               GRI Summary
             </Button>
+            <Button
+              variant={feedType === "surveyQuestions" ? "default" : "outline"}
+              onClick={() => { setFeedType("surveyQuestions"); setFile(null); setHeaders([]); setImportResult(null); setQuestionFile(null); }}
+              className="w-48"
+            >
+              Survey Results by Question
+            </Button>
           </div>
+          {feedType === "surveyQuestions" && (
+            <p className="text-sm text-muted-foreground mt-3">
+              ReviewPro "Results By Questions" export: question blocks with repeating headers and
+              per-hotel sub-sections. Hotels are matched strictly by PMS ID (never created). Updates
+              question metrics (e.g. Problem Resolution) and imports guest comments into sentiment analysis.
+            </p>
+          )}
           {feedType === "griSummary" && (
             <p className="text-sm text-muted-foreground mt-3">
               Hotel-level rollup report (one row per hotel: Index, Reviews, Mentions, Goal). Updates each
@@ -346,6 +387,66 @@ export default function UploadPage() {
           </div>
         </CardContent>
       </Card>
+
+      {questionFile && !importResult && (
+        <Card>
+          <CardHeader>
+            <CardTitle>3. Detected Question Blocks</CardTitle>
+            <CardDescription>
+              The file was split into question blocks automatically — review what will be imported.
+              {questionFile.periodEnd && (
+                <> Report period: <span className="font-semibold text-foreground">
+                  {questionFile.periodStart ?? "?"} → {questionFile.periodEnd}
+                </span>.</>
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {questionFile.blocks.length === 0 ? (
+              <p className="text-sm text-rose-600 dark:text-rose-400">
+                No question blocks were recognized in this file. Check that it is a ReviewPro
+                "Results By Questions" export.
+              </p>
+            ) : (
+              <div className="border rounded-md overflow-hidden">
+                <Table>
+                  <TableHeader className="bg-muted/50">
+                    <TableRow>
+                      <TableHead>Question</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead className="text-right">Rows</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {questionFile.blocks.map((b, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="font-medium text-sm">
+                          {b.title}
+                          {b.context && <div className="text-xs text-muted-foreground font-normal">{b.context}</div>}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {b.kind === "comment" ? "Guest comments" : b.kind === "score" ? "Score (1-5)" : "Choice (Yes/No)"}
+                        </TableCell>
+                        <TableCell className="text-right text-sm">
+                          {b.kind === "comment"
+                            ? `${b.comments.length} comments`
+                            : `${b.stats.filter(s => !s.isGroupTotal).length} hotels${b.stats.some(s => s.isGroupTotal) ? " + group total" : ""}`}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <Button onClick={handleImportQuestions} size="lg" disabled={importRows.isPending || questionFile.blocks.length === 0}>
+                <Upload className="h-4 w-4 mr-2" />
+                {importRows.isPending ? "Importing..." : "Process Import"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {headers.length > 0 && !importResult && (
         <Card>
@@ -464,6 +565,34 @@ export default function UploadPage() {
                 <p className="text-xs opacity-80">Created: {importResult.propertiesCreated.join(", ")}</p>
               )}
             </div>
+            {importResult.questionSummary && (
+              <div className="mt-4 text-sm text-emerald-800 dark:text-emerald-300 space-y-1">
+                {importResult.questionSummary.periodEnd && (
+                  <p>
+                    Reporting period: <span className="font-semibold">
+                      {importResult.questionSummary.periodStart ?? "?"} → {importResult.questionSummary.periodEnd}
+                    </span>
+                  </p>
+                )}
+                {importResult.questionSummary.metrics?.map((m: any) => (
+                  <p key={m.key}>
+                    {m.label}: <span className="font-semibold">{m.hotels}</span> hotels updated
+                  </p>
+                ))}
+                <p>
+                  Guest comments: <span className="font-semibold">{importResult.questionSummary.commentsInserted}</span> added
+                  {importResult.questionSummary.commentsUpdated > 0 && (
+                    <>, <span className="font-semibold">{importResult.questionSummary.commentsUpdated}</span> updated (re-import)</>
+                  )}
+                </p>
+                {importResult.questionSummary.unmatchedPmsIds?.length > 0 && (
+                  <p className="text-amber-700 dark:text-amber-400">
+                    Unmatched PMS IDs (no existing hotel, rows skipped):{" "}
+                    <span className="font-semibold">{importResult.questionSummary.unmatchedPmsIds.join(", ")}</span>
+                  </p>
+                )}
+              </div>
+            )}
             {importResult.errors?.length > 0 && (
               <div className="mt-6">
                 <h4 className="font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-2 mb-2">

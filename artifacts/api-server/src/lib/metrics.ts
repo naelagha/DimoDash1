@@ -1,4 +1,10 @@
-import type { GriSnapshot, NpsBands, Review, Survey } from "@workspace/db";
+import type {
+  GriSnapshot,
+  NpsBands,
+  QuestionStat,
+  Review,
+  Survey,
+} from "@workspace/db";
 
 export function avg(values: Array<number | null | undefined>): number | null {
   const nums = values.filter((v): v is number => typeof v === "number");
@@ -54,6 +60,26 @@ export function bandStatus(band: Band): MetricStatus {
 /** "How satisfied are you with the actions taken to resolve your problem?" avg 1-5 */
 export function problemResolutionOf(surveys: Survey[]): number | null {
   return avg(staySurveys(surveys).map((s) => s.problemResolution));
+}
+
+/** Responses-weighted mean of imported question-stat scores (1-5). */
+export function statScoreWeighted(stats: QuestionStat[]): number | null {
+  const scored = stats.filter((s) => s.score != null);
+  if (scored.length === 0) return null;
+  const totalW = scored.reduce((a, s) => a + (s.responses ?? 1), 0);
+  if (totalW === 0) return avg(scored.map((s) => s.score));
+  return scored.reduce((a, s) => a + s.score! * (s.responses ?? 1), 0) / totalW;
+}
+
+/** Responses-weighted mean of imported question-stat score changes. */
+export function statScoreChangeWeighted(stats: QuestionStat[]): number | null {
+  const scored = stats.filter((s) => s.scoreChange != null);
+  if (scored.length === 0) return null;
+  const totalW = scored.reduce((a, s) => a + (s.responses ?? 1), 0);
+  if (totalW === 0) return avg(scored.map((s) => s.scoreChange));
+  return (
+    scored.reduce((a, s) => a + s.scoreChange! * (s.responses ?? 1), 0) / totalW
+  );
 }
 
 /** "How would you rate our overall cleanliness and hygiene?" avg 1-5 */

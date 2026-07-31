@@ -3,4 +3,5 @@
 - [Production legacy-data self-heal](prod-legacy-data-selfheal.md) — JSON-shape or sample-format changes need startup normalization/purge; migrations alone leave stale prod blobs.
 - [Wouter nested wildcard gotcha](wouter-routing.md) — a `/:rest*` catch-all Route failed to match "/" (blank page); branch on `useLocation()` instead of nesting wildcard routes.
 - [CSV import conventions](csv-import-conventions.md) — footer cut at first blank row; duplicate "Change" headers mapped by position; PMS IDs uppercase; TZ-safe "31 Jul 2026" parsing.
+- [Question-block imports](question-block-imports.md) — ReviewPro "Results By Questions" files parse via the generic block parser; imported aggregates override survey means for Problem Resolution; sentiment/themes are multilingual.
 - [Recharts + Tailwind CSS vars](recharts-css-vars.md) — theme vars are raw HSL triples; chart colors must use `hsl(var(--x))` or they render black/invisible. Also sparse-data chart gotchas.

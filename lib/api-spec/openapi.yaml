@@ -636,7 +636,7 @@ components:
       required: true
       schema:
         type: string
-        enum: [surveys, reviews, griSummary]
+        enum: [surveys, reviews, griSummary, surveyQuestions]
     AreaQuery:
       name: areaId
       in: query
@@ -898,7 +898,7 @@ components:
       properties:
         feedType:
           type: string
-          enum: [surveys, reviews, griSummary]
+          enum: [surveys, reviews, griSummary, surveyQuestions]
         rows:
           type: array
           items:
@@ -929,6 +929,35 @@ components:
               row:
                 type: number
               message:
+                type: string
+        questionSummary:
+          type: object
+          description: Present only for surveyQuestions imports
+          required: [metrics, commentsInserted, commentsUpdated, unmatchedPmsIds]
+          properties:
+            periodStart:
+              type: [string, "null"]
+            periodEnd:
+              type: [string, "null"]
+            metrics:
+              type: array
+              items:
+                type: object
+                required: [key, label, hotels]
+                properties:
+                  key:
+                    type: string
+                  label:
+                    type: string
+                  hotels:
+                    type: number
+            commentsInserted:
+              type: number
+            commentsUpdated:
+              type: number
+            unmatchedPmsIds:
+              type: array
+              items:
                 type: string
     DataStatus:
       type: object

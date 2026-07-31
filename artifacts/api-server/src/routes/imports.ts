@@ -9,6 +9,8 @@ import {
   surveysTable,
   griSnapshotsTable,
   indicatorsTable,
+  questionStatsTable,
+  type QuestionDistributionEntry,
 } from "@workspace/db";
 import {
   ImportRowsBody,
@@ -270,6 +272,63 @@ async function upsertGriSnapshot(
   return { created: true };
 }
 
+/** Known question-title → semantic key/label mapping; unknown titles fall back to a slug */
+const QUESTION_KEYS: Array<{ re: RegExp; key: string; label: string }> = [
+  { re: /^problem\s*\??$/i, key: "problemIncidence", label: "Problem Incidence" },
+  { re: /^problem\s+reported/i, key: "problemReported", label: "Problem Reported" },
+  { re: /^problem\s+resolution/i, key: "problemResolution", label: "Problem Resolution" },
+];
+
+function questionKeyFor(title: string): { key: string; label: string } {
+  const t = title.trim();
+  for (const q of QUESTION_KEYS) if (q.re.test(t)) return { key: q.key, label: q.label };
+  const slug = t
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w, i) => (i === 0 ? w : w[0]!.toUpperCase() + w.slice(1)))
+    .join("");
+  return { key: slug || "unknownQuestion", label: t };
+}
+
+async function upsertQuestionStat(values: {
+  propertyId: number | null;
+  questionKey: string;
+  questionLabel: string;
+  kind: string;
+  periodStart: string | null;
+  periodEnd: string;
+  score: number | null;
+  scoreChange: number | null;
+  pct: number | null;
+  pctChange: number | null;
+  responses: number | null;
+  responsesChange: number | null;
+  distribution: QuestionDistributionEntry[];
+}): Promise<{ created: boolean }> {
+  const conds = [
+    values.propertyId == null
+      ? isNull(questionStatsTable.propertyId)
+      : eq(questionStatsTable.propertyId, values.propertyId),
+    eq(questionStatsTable.questionKey, values.questionKey),
+    eq(questionStatsTable.periodEnd, values.periodEnd),
+  ];
+  const existing = await db
+    .select({ id: questionStatsTable.id })
+    .from(questionStatsTable)
+    .where(and(...conds));
+  if (existing[0]) {
+    await db
+      .update(questionStatsTable)
+      .set({ ...values, isSample: false })
+      .where(eq(questionStatsTable.id, existing[0].id));
+    return { created: false };
+  }
+  await db.insert(questionStatsTable).values({ ...values, isSample: false });
+  return { created: true };
+}
+
 router.post("/imports", requireAuth, async (req, res): Promise<void> => {
   const parsed = ImportRowsBody.safeParse(req.body);
   if (!parsed.success) {
@@ -431,6 +490,189 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         propertiesCreated: [...createdProps],
         propertiesMatched: matchedProps.size,
         errors: errors.slice(0, 80),
+      }),
+    );
+    return;
+  }
+
+  // Survey "Results By Questions" export: pre-parsed block rows from the
+  // client. Stat rows carry per-hotel aggregates for one question; comment
+  // rows carry free-text guest feedback. Hotels are matched strictly by
+  // PMS ID — this feed NEVER creates hotels.
+  if (feedType === "surveyQuestions") {
+    const allProps = await db.select().from(propertiesTable);
+    const byPmsId = new Map(
+      allProps.filter((p) => p.pmsId).map((p) => [p.pmsId!.toUpperCase(), p]),
+    );
+    const metricHotels = new Map<string, { label: string; hotels: Set<number> }>();
+    const unmatched = new Set<string>();
+    let commentsInserted = 0;
+    let commentsUpdated = 0;
+    let periodStart: string | null = null;
+    let periodEnd: string | null = null;
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] as Record<string, unknown>;
+      const rowKind = str(r["rowKind"]);
+      const question = str(r["question"]) ?? "";
+      const pStart = isoDate(r["periodStart"]);
+      const pEnd = isoDate(r["periodEnd"]);
+      if (pStart) periodStart = pStart;
+      if (pEnd) periodEnd = pEnd;
+      const pmsId = str(r["pmsId"])?.toUpperCase() ?? null;
+      const hotelName = str(r["hotel"]);
+      const isGroupTotal =
+        !pmsId && !!hotelName && /all hotels/i.test(hotelName);
+
+      // Resolve hotel strictly by PMS ID (group totals resolve to null)
+      let propertyId: number | null = null;
+      if (!isGroupTotal) {
+        const prop = pmsId ? byPmsId.get(pmsId) : undefined;
+        if (!prop) {
+          skipped++;
+          if (pmsId) unmatched.add(pmsId);
+          else if (rowKind === "stat")
+            errors.push({ row: i + 1, message: `No PMS ID for "${hotelName ?? "?"}" — row skipped` });
+          continue;
+        }
+        if (user.role === "vp" && prop.areaId !== user.areaId) {
+          skipped++;
+          continue;
+        }
+        propertyId = prop.id;
+        matchedProps.add(prop.name);
+      } else if (user.role !== "admin") {
+        // Group-wide rollup rows are portfolio data; only admins store them
+        skipped++;
+        continue;
+      }
+
+      if (rowKind === "stat") {
+        const kind = str(r["kind"]) === "score" ? "score" : "choice";
+        const { key, label } = questionKeyFor(question);
+        const end = pEnd ?? new Date().toISOString().slice(0, 10);
+        const distribution: QuestionDistributionEntry[] = Array.isArray(r["distribution"])
+          ? (r["distribution"] as Array<Record<string, unknown>>).map((d) => ({
+              label: str(d["label"]) ?? "",
+              count: numLoose(d["count"]),
+              pct: numLoose(d["pct"]),
+              pctChange: numLoose(d["pctChange"]),
+            }))
+          : [];
+        const score = kind === "score" ? score5(numLoose(r["score"])) : null;
+        if (kind === "score" && score == null) {
+          skipped++;
+          errors.push({ row: i + 1, message: `No score in "${question}" Total row` });
+          continue;
+        }
+        const { created } = await upsertQuestionStat({
+          propertyId,
+          questionKey: key,
+          questionLabel: label,
+          kind,
+          periodStart: pStart,
+          periodEnd: end,
+          score,
+          scoreChange: kind === "score" ? numLoose(r["scoreChange"]) : null,
+          pct: numLoose(r["pct"]),
+          pctChange: numLoose(r["pctChange"]),
+          responses:
+            numLoose(r["responses"]) != null ? Math.round(numLoose(r["responses"])!) : null,
+          responsesChange:
+            numLoose(r["responsesChange"]) != null
+              ? Math.round(numLoose(r["responsesChange"])!)
+              : null,
+          distribution,
+        });
+        if (created) inserted++;
+        else updated++;
+        if (propertyId != null) {
+          const m = metricHotels.get(key) ?? { label, hotels: new Set<number>() };
+          m.hotels.add(propertyId);
+          metricHotels.set(key, m);
+        }
+      } else if (rowKind === "comment") {
+        const comment = str(r["comment"]);
+        if (propertyId == null || !comment) {
+          skipped++;
+          continue;
+        }
+        const date = isoDate(r["date"]) ?? pEnd;
+        if (!date) {
+          skipped++;
+          errors.push({ row: i + 1, message: "Comment row has no parseable date" });
+          continue;
+        }
+        const values = {
+          propertyId,
+          surveyDate: date,
+          surveyType: "stay",
+          nps: null,
+          problemResolution: null,
+          cleanliness: null,
+          overallSatisfaction: null,
+          indicatorScores: {},
+          comment,
+          sentiment: classifySentiment(comment),
+          respondentId: null,
+          reservationId: null,
+          guestName: str(r["guestName"]),
+          roomNumber: str(r["room"]),
+          language: str(r["language"])?.toLowerCase() ?? null,
+          problemReported: typeof r["problemReported"] === "boolean" ? r["problemReported"] : null,
+          isSample: false,
+        };
+        // Dedupe re-imports: same hotel + date + guest + comment prefix
+        const textKey = comment.slice(0, 80);
+        const existing = await db
+          .select()
+          .from(surveysTable)
+          .where(
+            and(
+              eq(surveysTable.propertyId, propertyId),
+              eq(surveysTable.surveyDate, date),
+            ),
+          );
+        const match = existing.find(
+          (e) =>
+            (e.comment ?? "").slice(0, 80) === textKey &&
+            (e.guestName ?? "") === (values.guestName ?? ""),
+        );
+        if (match) {
+          await db.update(surveysTable).set(values).where(eq(surveysTable.id, match.id));
+          updated++;
+          commentsUpdated++;
+        } else {
+          await db.insert(surveysTable).values(values);
+          inserted++;
+          commentsInserted++;
+        }
+      } else {
+        skipped++;
+        errors.push({ row: i + 1, message: "Unknown row kind" });
+      }
+    }
+
+    res.json(
+      ImportRowsResponse.parse({
+        inserted,
+        updated,
+        skipped,
+        propertiesCreated: [],
+        propertiesMatched: matchedProps.size,
+        errors: errors.slice(0, 80),
+        questionSummary: {
+          periodStart,
+          periodEnd,
+          metrics: [...metricHotels.entries()].map(([key, m]) => ({
+            key,
+            label: m.label,
+            hotels: m.hotels.size,
+          })),
+          commentsInserted,
+          commentsUpdated,
+          unmatchedPmsIds: [...unmatched].sort(),
+        },
       }),
     );
     return;

@@ -37,6 +37,8 @@ export * from './importInputFeedType';
 export * from './importInputRowsItem';
 export * from './importResult';
 export * from './importResultErrorsItem';
+export * from './importResultQuestionSummary';
+export * from './importResultQuestionSummaryMetricsItem';
 export * from './indicator';
 export * from './indicatorInput';
 export * from './indicatorScore';

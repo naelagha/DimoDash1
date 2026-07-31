@@ -9,3 +9,4 @@ export * from "./indicators";
 export * from "./appSettings";
 export * from "./columnMappings";
 export * from "./qiProjects";
+export * from "./questionStats";

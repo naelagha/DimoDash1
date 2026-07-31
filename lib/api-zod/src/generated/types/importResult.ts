@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ImportResultErrorsItem } from './importResultErrorsItem';
+import type { ImportResultQuestionSummary } from './importResultQuestionSummary';
 
 export interface ImportResult {
   inserted: number;
@@ -14,4 +15,6 @@ export interface ImportResult {
   propertiesCreated: string[];
   propertiesMatched: number;
   errors: ImportResultErrorsItem[];
+  /** Present only for surveyQuestions imports */
+  questionSummary?: ImportResultQuestionSummary;
 }

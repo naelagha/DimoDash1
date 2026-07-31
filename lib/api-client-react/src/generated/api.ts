@@ -1574,7 +1574,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getUpdateSettingsMutationOptions(options));
     }
 
-export const getGetMappingUrl = (feedType: 'surveys' | 'reviews' | 'griSummary',) => {
+export const getGetMappingUrl = (feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions',) => {
 
 
 
@@ -1582,7 +1582,7 @@ export const getGetMappingUrl = (feedType: 'surveys' | 'reviews' | 'griSummary',
   return `/api/mappings/${feedType}`
 }
 
-export const getMapping = async (feedType: 'surveys' | 'reviews' | 'griSummary', options?: Parameters<typeof customFetch>[1]): Promise<ColumnMapping> => {
+export const getMapping = async (feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions', options?: Parameters<typeof customFetch>[1]): Promise<ColumnMapping> => {
 
   return customFetch<ColumnMapping>(getGetMappingUrl(feedType),
   {
@@ -1597,14 +1597,14 @@ export const getMapping = async (feedType: 'surveys' | 'reviews' | 'griSummary',
 
 
 
-export const getGetMappingQueryKey = (feedType: 'surveys' | 'reviews' | 'griSummary',) => {
+export const getGetMappingQueryKey = (feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions',) => {
     return [
     `/api/mappings/${feedType}`
     ] as const;
     }
 
 
-export const getGetMappingQueryOptions = <TData = Awaited<ReturnType<typeof getMapping>>, TError = ErrorType<unknown>>(feedType: 'surveys' | 'reviews' | 'griSummary', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapping>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetMappingQueryOptions = <TData = Awaited<ReturnType<typeof getMapping>>, TError = ErrorType<unknown>>(feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapping>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1628,7 +1628,7 @@ export type GetMappingQueryError = ErrorType<unknown>
 
 
 export function useGetMapping<TData = Awaited<ReturnType<typeof getMapping>>, TError = ErrorType<unknown>>(
- feedType: 'surveys' | 'reviews' | 'griSummary', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapping>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMapping>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
@@ -1645,7 +1645,7 @@ export function useGetMapping<TData = Awaited<ReturnType<typeof getMapping>>, TE
 
 
 
-export const getSaveMappingUrl = (feedType: 'surveys' | 'reviews' | 'griSummary',) => {
+export const getSaveMappingUrl = (feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions',) => {
 
 
 
@@ -1653,7 +1653,7 @@ export const getSaveMappingUrl = (feedType: 'surveys' | 'reviews' | 'griSummary'
   return `/api/mappings/${feedType}`
 }
 
-export const saveMapping = async (feedType: 'surveys' | 'reviews' | 'griSummary',
+export const saveMapping = async (feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions',
     columnMappingInput: ColumnMappingInput, options?: Parameters<typeof customFetch>[1]): Promise<ColumnMapping> => {
 
   return customFetch<ColumnMapping>(getSaveMappingUrl(feedType),
@@ -1670,8 +1670,8 @@ export const saveMapping = async (feedType: 'surveys' | 'reviews' | 'griSummary'
 
 
 export const getSaveMappingMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMapping>>, TError,{feedType: 'surveys' | 'reviews' | 'griSummary';data: BodyType<ColumnMappingInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof saveMapping>>, TError,{feedType: 'surveys' | 'reviews' | 'griSummary';data: BodyType<ColumnMappingInput>}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMapping>>, TError,{feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions';data: BodyType<ColumnMappingInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveMapping>>, TError,{feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions';data: BodyType<ColumnMappingInput>}, TContext> => {
 
 const mutationKey = ['saveMapping'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -1683,7 +1683,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMapping>>, {feedType: 'surveys' | 'reviews' | 'griSummary';data: BodyType<ColumnMappingInput>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMapping>>, {feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions';data: BodyType<ColumnMappingInput>}> = (props) => {
           const {feedType,data} = props ?? {};
 
           return  saveMapping(feedType,data,requestOptions)
@@ -1701,11 +1701,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveMappingMutationError = ErrorType<unknown>
 
     export const useSaveMapping = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMapping>>, TError,{feedType: 'surveys' | 'reviews' | 'griSummary';data: BodyType<ColumnMappingInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMapping>>, TError,{feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions';data: BodyType<ColumnMappingInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof saveMapping>>,
         TError,
-        {feedType: 'surveys' | 'reviews' | 'griSummary';data: BodyType<ColumnMappingInput>},
+        {feedType: 'surveys' | 'reviews' | 'griSummary' | 'surveyQuestions';data: BodyType<ColumnMappingInput>},
         TContext
       > => {
       return useMutation(getSaveMappingMutationOptions(options));

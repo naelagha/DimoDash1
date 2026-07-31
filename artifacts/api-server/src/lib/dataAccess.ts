@@ -7,12 +7,14 @@ import {
   surveysTable,
   griSnapshotsTable,
   indicatorsTable,
+  questionStatsTable,
   appSettingsTable,
   type GriSnapshot,
   type Indicator,
   type Property,
   type Review,
   type Survey,
+  type QuestionStat,
   type AppSettings,
   type TargetsConfig,
 } from "@workspace/db";
@@ -215,6 +217,39 @@ export async function hotelGriInRange(
         lte(griSnapshotsTable.snapshotDate, end),
       ),
     );
+}
+
+/**
+ * Latest imported per-hotel aggregate for one survey question (e.g.
+ * "problemResolution" from Results By Questions exports) whose reporting
+ * period ends within the range. Returned as a map keyed by propertyId;
+ * real aggregates take precedence over per-response survey means.
+ */
+export async function latestQuestionStatByProperty(
+  propertyIds: number[],
+  questionKey: string,
+  start: string,
+  end: string,
+): Promise<Map<number, QuestionStat>> {
+  if (propertyIds.length === 0) return new Map();
+  const rows = await db
+    .select()
+    .from(questionStatsTable)
+    .where(
+      and(
+        inArray(questionStatsTable.propertyId, propertyIds),
+        eq(questionStatsTable.questionKey, questionKey),
+        gte(questionStatsTable.periodEnd, start),
+        lte(questionStatsTable.periodEnd, end),
+      ),
+    );
+  const latest = new Map<number, QuestionStat>();
+  for (const r of rows) {
+    if (r.propertyId == null) continue;
+    const cur = latest.get(r.propertyId);
+    if (!cur || r.periodEnd > cur.periodEnd) latest.set(r.propertyId, r);
+  }
+  return latest;
 }
 
 /** Restaurant-level GRI snapshots in range */

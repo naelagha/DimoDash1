@@ -25,6 +25,7 @@ import {
   getAppSettings,
   getIndicators,
   hotelGriInRange,
+  latestQuestionStatByProperty,
   surveysInRange,
 } from "../lib/dataAccess";
 import { getPeriodRange } from "../lib/period";
@@ -72,8 +73,16 @@ async function currentMetricValue(
   }
   const surveys = await surveysInRange([propertyId], range.start, range.end);
   if (metricKey === "nps") return round1(npsOf(surveys));
-  if (metricKey === "problemResolution")
-    return round1(problemResolutionOf(surveys));
+  if (metricKey === "problemResolution") {
+    // Imported per-hotel aggregate takes precedence over survey mean
+    const stats = await latestQuestionStatByProperty(
+      [propertyId],
+      "problemResolution",
+      range.start,
+      range.end,
+    );
+    return round1(stats.get(propertyId)?.score ?? problemResolutionOf(surveys));
+  }
   if (metricKey === "cleanliness") return round1(cleanlinessOf(surveys));
   if (metricKey.startsWith("indicator:"))
     return round1(indicatorAvgOf(surveys, metricKey.slice("indicator:".length)));
@@ -326,8 +335,17 @@ router.get(
       } else {
         const surveys = await surveysInRange([p.propertyId], startStr, endStr);
         if (p.metricKey === "nps") value = round1(npsOf(surveys));
-        else if (p.metricKey === "problemResolution")
-          value = round1(problemResolutionOf(surveys));
+        else if (p.metricKey === "problemResolution") {
+          const stats = await latestQuestionStatByProperty(
+            [p.propertyId],
+            "problemResolution",
+            startStr,
+            endStr,
+          );
+          value = round1(
+            stats.get(p.propertyId)?.score ?? problemResolutionOf(surveys),
+          );
+        }
         else if (p.metricKey === "cleanliness")
           value = round1(cleanlinessOf(surveys));
         else if (p.metricKey.startsWith("indicator:"))

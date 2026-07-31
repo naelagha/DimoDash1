@@ -192,6 +192,7 @@ export const ImportInputFeedType = {
   surveys: 'surveys',
   reviews: 'reviews',
   griSummary: 'griSummary',
+  surveyQuestions: 'surveyQuestions',
 } as const;
 
 export type ImportInputRowsItem = { [key: string]: unknown };
@@ -206,6 +207,26 @@ export type ImportResultErrorsItem = {
   message: string;
 };
 
+export type ImportResultQuestionSummaryMetricsItem = {
+  key: string;
+  label: string;
+  hotels: number;
+};
+
+/**
+ * Present only for surveyQuestions imports
+ */
+export type ImportResultQuestionSummary = {
+  /** @nullable */
+  periodStart?: string | null;
+  /** @nullable */
+  periodEnd?: string | null;
+  metrics: ImportResultQuestionSummaryMetricsItem[];
+  commentsInserted: number;
+  commentsUpdated: number;
+  unmatchedPmsIds: string[];
+};
+
 export interface ImportResult {
   inserted: number;
   updated: number;
@@ -213,6 +234,8 @@ export interface ImportResult {
   propertiesCreated: string[];
   propertiesMatched: number;
   errors: ImportResultErrorsItem[];
+  /** Present only for surveyQuestions imports */
+  questionSummary?: ImportResultQuestionSummary;
 }
 
 export interface DataStatus {

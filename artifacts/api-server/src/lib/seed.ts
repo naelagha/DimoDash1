@@ -10,6 +10,9 @@ import {
   restaurantsTable,
   griSnapshotsTable,
   qiProjectsTable,
+  questionStatsTable,
+  channelStatsTable,
+  systemFlagsTable,
   type PropertyTargets,
 } from "@workspace/db";
 import { getAppSettings, getIndicators } from "./dataAccess";
@@ -266,8 +269,52 @@ function fmt(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * FULL DATA RESET requested by the Corporate Director of Operations
+ * (2026-08-01, live control-room session): wipe all hotel/property data so
+ * fresh real exports start from a clean slate. Runs exactly once per
+ * environment (guarded by a system_flags marker). Explicitly preserved:
+ * users/auth, areas & AVP names, app settings (targets/thresholds/SLA),
+ * indicator definitions, column mappings, and all import functionality.
+ */
+const FULL_RESET_FLAG = "full_data_reset_2026_08_01";
+
+export async function runFullDataResetOnce(): Promise<boolean> {
+  const done = await db
+    .select({ key: systemFlagsTable.key })
+    .from(systemFlagsTable)
+    .where(eq(systemFlagsTable.key, FULL_RESET_FLAG))
+    .limit(1);
+  if (done.length > 0) return true;
+
+  logger.warn("FULL DATA RESET: wiping all hotel/property data (one-time)...");
+  // Deleting properties cascades to surveys, reviews, restaurants,
+  // gri_snapshots, question_stats, channel_stats, and qi_projects. The
+  // explicit deletes below also clear rows NOT tied to a property
+  // (portfolio-wide rollups with property_id NULL) and are idempotent.
+  const counts: Record<string, number> = {
+    channel_stats: (await db.delete(channelStatsTable).returning({ id: channelStatsTable.id })).length,
+    question_stats: (await db.delete(questionStatsTable).returning({ id: questionStatsTable.id })).length,
+    gri_snapshots: (await db.delete(griSnapshotsTable).returning({ id: griSnapshotsTable.id })).length,
+    surveys: (await db.delete(surveysTable).returning({ id: surveysTable.id })).length,
+    reviews: (await db.delete(reviewsTable).returning({ id: reviewsTable.id })).length,
+    qi_projects: (await db.delete(qiProjectsTable).returning({ id: qiProjectsTable.id })).length,
+    restaurants: (await db.delete(restaurantsTable).returning({ id: restaurantsTable.id })).length,
+    properties: (await db.delete(propertiesTable).returning({ id: propertiesTable.id })).length,
+  };
+
+  await db.insert(systemFlagsTable).values({ key: FULL_RESET_FLAG });
+  logger.warn({ deleted: counts }, "FULL DATA RESET complete");
+  return true;
+}
+
 export async function seedIfEmpty(): Promise<void> {
   const rand = mulberry32(42);
+
+  // One-time full data reset (control-room clean slate). Once it has run,
+  // the portfolio stays empty until real exports are uploaded — sample
+  // hotels/data must NEVER be re-seeded.
+  const resetDone = await runFullDataResetOnce();
 
   // --- Portfolio structure (idempotent) ---
   let areaRows = await db.select().from(areasTable);
@@ -277,8 +324,8 @@ export async function seedIfEmpty(): Promise<void> {
   const areaByName = new Map(areaRows.map((a) => [a.name, a]));
 
   let propRows = await db.select().from(propertiesTable);
-  const freshInstall = propRows.length === 0;
-  if (propRows.length === 0) {
+  const freshInstall = propRows.length === 0 && !resetDone;
+  if (propRows.length === 0 && !resetDone) {
     propRows = await db
       .insert(propertiesTable)
       .values(

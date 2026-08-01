@@ -11,6 +11,7 @@ import {
   indicatorsTable,
   questionStatsTable,
   channelStatsTable,
+  countryStatsTable,
   type QuestionDistributionEntry,
 } from "@workspace/db";
 import {
@@ -63,6 +64,41 @@ function numLoose(v: unknown): number | null {
   const cleaned = s.replace(/%$/, "").replace(/^\+/, "").replace(/,/g, "");
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * GRI/Index (and goal) on the 0-100 scale. ReviewPro workbooks are
+ * inconsistent: some export "94.1%" (percent string), others a raw decimal
+ * 0.941. numLoose already strips "%"; a surviving value in (0, 1] can only
+ * be the raw-decimal form (a real hotel index below 1/100 doesn't happen),
+ * so scale it up.
+ */
+function isPercentStr(v: unknown): boolean {
+  return String(v ?? "").trim().endsWith("%");
+}
+
+function idx100(v: unknown): number | null {
+  const n = numLoose(v);
+  if (n == null) return null;
+  // An explicit percent sign means the value is ALREADY on the 0-100 scale
+  // ("1%" is 1, not 100); only unadorned decimals in (0, 1] get scaled.
+  if (isPercentStr(v)) return n;
+  return n > 0 && n <= 1 ? n * 100 : n;
+}
+
+/**
+ * Change column companion to idx100: when the row's Index cell is in the
+ * raw-decimal form (no "%", value in (0,1]), its Change cell shares that
+ * scale and must be multiplied too — keeps CSV/API imports consistent with
+ * the Excel workbook path (which normalizes sheet-wide client-side).
+ */
+function idxChange100(changeV: unknown, griV: unknown): number | null {
+  const n = numLoose(changeV);
+  if (n == null) return null;
+  if (isPercentStr(changeV)) return n;
+  const gri = numLoose(griV);
+  const decimalRow = gri != null && !isPercentStr(griV) && gri > 0 && gri <= 1;
+  return decimalRow ? n * 100 : n;
 }
 
 function bool(v: unknown): boolean | null {
@@ -154,16 +190,60 @@ interface ResolvedProperty {
   name: string;
 }
 
+/**
+ * Hotel-name normalization — the SOLE matching key for every import feed.
+ * Trims, collapses internal whitespace, lower-cases.
+ */
+function normName(s: string): string {
+  return s.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Aggressive form for close-match detection: letters+digits only. */
+function squashName(s: string): string {
+  return normName(s).replace(/[^a-z0-9]/g, "");
+}
+
+type PropRecord = typeof propertiesTable.$inferSelect;
+type NameMatch = { prop: PropRecord } | { ambiguous: string[] } | null;
+
+/**
+ * Match an import row's hotel name against existing hotels.
+ * 1. Exact normalized match (whitespace/case-insensitive).
+ * 2. Close match: same name ignoring punctuation/spacing, or one name is
+ *    the other plus a trailing descriptor ("Towers Rotana" vs
+ *    "Towers Rotana Dubai") — matched only when exactly ONE hotel
+ *    qualifies; two or more candidates → flagged ambiguous, never guessed.
+ */
+function matchPropertyByName(allProps: PropRecord[], raw: string): NameMatch {
+  const n = normName(raw);
+  if (!n) return null;
+  const exact = allProps.filter((p) => normName(p.name) === n);
+  if (exact.length === 1) return { prop: exact[0]! };
+  if (exact.length > 1) return { ambiguous: exact.map((p) => p.name) };
+  const sq = squashName(raw);
+  const close = allProps.filter((p) => {
+    const pn = normName(p.name);
+    return squashName(p.name) === sq || pn.startsWith(`${n} `) || n.startsWith(`${pn} `);
+  });
+  if (close.length === 1) return { prop: close[0]! };
+  if (close.length > 1) return { ambiguous: close.map((p) => p.name) };
+  return null;
+}
+
+type ResolveResult = ResolvedProperty | { ambiguous: string[] } | null;
+
 async function resolveProperty(
   name: string,
   areaName: string | null,
   cache: Map<string, ResolvedProperty>,
   user: AuthedUser,
-): Promise<ResolvedProperty | null> {
-  const key = name.toLowerCase();
+): Promise<ResolveResult> {
+  const key = normName(name);
   if (cache.has(key)) return cache.get(key)!;
   const all = await db.select().from(propertiesTable);
-  const found = all.find((p) => p.name.toLowerCase() === key);
+  const match = matchPropertyByName(all, name);
+  if (match && "ambiguous" in match) return match;
+  const found = match?.prop;
   if (found) {
     // VPs may only import data for properties in their own area
     if (user.role === "vp" && found.areaId !== user.areaId) return null;
@@ -194,7 +274,7 @@ async function resolveProperty(
   }
   const [prop] = await db
     .insert(propertiesTable)
-    .values({ name, areaId: areaId! })
+    .values({ name: name.trim().replace(/\s+/g, " "), areaId: areaId! })
     .returning();
   const resolved = { id: prop!.id, created: true, name: prop!.name };
   cache.set(key, resolved);
@@ -374,27 +454,18 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
   };
 
   // GRI Summary rollup: one row per hotel with aggregate stats (no
-  // review/survey rows, no sentiment). Upserts the hotel (by PMS ID first,
-  // then name), sets its GRI target from "goal", and records a GRI snapshot.
+  // review/survey rows, no sentiment). Upserts the hotel by NAME (the sole
+  // identifier — normalized, close-match aware), sets its GRI target from
+  // "goal", and records a GRI snapshot.
   if (feedType === "griSummary") {
     const today = new Date().toISOString().slice(0, 10);
-    const allProps = await db.select().from(propertiesTable);
-    const byPmsId = new Map(
-      allProps.filter((p) => p.pmsId).map((p) => [p.pmsId!.toLowerCase(), p]),
-    );
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] as Record<string, unknown>;
-      // Canonicalize PMS IDs (trim + uppercase) so lookups, backfills and
-      // the DB unique constraint all agree on one form. "-" is ReviewPro's
-      // placeholder for "no code" (used on group rows) — treat as absent so
-      // it can never be matched or backfilled as a real PMS ID.
-      const pmsIdRaw = str(r["pmsId"])?.toUpperCase() ?? null;
-      const pmsId = pmsIdRaw && pmsIdRaw !== "-" ? pmsIdRaw : null;
       const name = str(r["property"]);
-      const gri = numLoose(r["gri"]);
-      if (!name && !pmsId) {
+      const gri = idx100(r["gri"]);
+      if (!name) {
         skipped++;
-        errors.push({ row: i + 1, message: "Missing hotel name and PMS ID" });
+        errors.push({ row: i + 1, message: "Missing hotel name" });
         continue;
       }
       if (gri == null || gri < 0 || gri > 100) {
@@ -403,18 +474,16 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         continue;
       }
 
-      // Group-wide portfolio total (e.g. "Rotana - All Hotels", PMS "-"):
-      // store as a rollup snapshot with propertyId null — same pattern as
-      // the surveyQuestions feed — NEVER as a hotel. Real hotels with a
-      // blank PMS ID still resolve by name below; only "… All Hotels"
-      // rows without a real PMS code are treated as the group total.
-      if (!pmsId && name && /\ball hotels\b/i.test(name)) {
+      // Group-wide portfolio total (e.g. "Rotana - All Hotels"): store as a
+      // rollup snapshot with propertyId null — same pattern as the
+      // surveyQuestions feed — NEVER as a hotel.
+      if (/\ball hotels\b/i.test(name)) {
         if (user.role === "vp") {
           skipped++; // portfolio rollups are admin-scope only
           continue;
         }
         const { created } = await upsertGriSnapshot(null, null, isoDate(r["date"]) ?? today, gri, {
-          griChange: numLoose(r["griChange"]),
+          griChange: idxChange100(r["griChange"], r["gri"]),
           reviewsCount: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
           reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
           mentionRate: numLoose(r["mentions"]),
@@ -425,62 +494,33 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         continue;
       }
 
-      // Resolve hotel: PMS ID first, then name (auto-create like other feeds)
-      let propertyId: number | null = null;
-      let resolvedName = name ?? pmsId!;
-      const byCode = pmsId ? byPmsId.get(pmsId.toLowerCase()) : undefined;
-      if (byCode) {
-        if (user.role === "vp" && byCode.areaId !== user.areaId) {
-          skipped++;
-          errors.push({ row: i + 1, message: "Property not found in your area" });
-          continue;
-        }
-        propertyId = byCode.id;
-        resolvedName = byCode.name;
-        matchedProps.add(byCode.name);
-      } else if (name) {
-        const resolved = await resolveProperty(name, str(r["area"]), propCache, user);
-        if (!resolved) {
-          skipped++;
-          errors.push({
-            row: i + 1,
-            message:
-              user.role === "vp"
-                ? "Property not found in your area"
-                : "Could not resolve property/area",
-          });
-          continue;
-        }
-        propertyId = resolved.id;
-        resolvedName = resolved.name;
-        if (resolved.created) createdProps.add(resolved.name);
-        else matchedProps.add(resolved.name);
-        // Backfill the PMS ID onto the hotel when the row provides one.
-        // Only cache when the update actually stored it, and report (not
-        // abort on) unique-constraint conflicts.
-        if (pmsId) {
-          try {
-            const backfilled = await db
-              .update(propertiesTable)
-              .set({ pmsId })
-              .where(and(eq(propertiesTable.id, propertyId), isNull(propertiesTable.pmsId)))
-              .returning();
-            if (backfilled[0]) byPmsId.set(pmsId.toLowerCase(), backfilled[0]);
-          } catch {
-            errors.push({
-              row: i + 1,
-              message: `PMS ID "${pmsId}" is already assigned to another hotel — kept on the existing hotel`,
-            });
-          }
-        }
-      } else {
+      // Resolve hotel by name only (auto-create like other feeds)
+      const resolved = await resolveProperty(name, str(r["area"]), propCache, user);
+      if (!resolved) {
         skipped++;
-        errors.push({ row: i + 1, message: `Unknown PMS ID "${pmsId}" and no hotel name` });
+        errors.push({
+          row: i + 1,
+          message:
+            user.role === "vp"
+              ? "Property not found in your area"
+              : "Could not resolve property/area",
+        });
         continue;
       }
+      if ("ambiguous" in resolved) {
+        skipped++;
+        errors.push({
+          row: i + 1,
+          message: `Hotel name "${name}" is ambiguous — similar to: ${resolved.ambiguous.join(", ")}. Row skipped for manual review.`,
+        });
+        continue;
+      }
+      const propertyId = resolved.id;
+      if (resolved.created) createdProps.add(resolved.name);
+      else matchedProps.add(resolved.name);
 
       // Goal column = the hotel's real GRI target (replaces the default 85)
-      const goal = numLoose(r["goal"]);
+      const goal = idx100(r["goal"]);
       if (goal != null && goal >= 0 && goal <= 100) {
         const prop = (await db.select().from(propertiesTable).where(eq(propertiesTable.id, propertyId)))[0]!;
         if (prop.targets.gri !== goal) {
@@ -493,7 +533,7 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
 
       const date = isoDate(r["date"]) ?? today;
       const { created } = await upsertGriSnapshot(propertyId, null, date, gri, {
-        griChange: numLoose(r["griChange"]),
+        griChange: idxChange100(r["griChange"], r["gri"]),
         reviewsCount: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
         reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
         mentionRate: numLoose(r["mentions"]),
@@ -501,14 +541,6 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       });
       if (created) inserted++;
       else updated++;
-
-      // Flag name-only matches so the user can review them
-      if (!pmsId) {
-        errors.push({
-          row: i + 1,
-          message: `No PMS ID — matched/created by hotel name "${resolvedName}" (review this match)`,
-        });
-      }
     }
     res.json(
       ImportRowsResponse.parse({
@@ -525,23 +557,18 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
 
   // "Sources" sheet of ReviewPro "Reviews / Results" workbooks: one row per
   // hotel per review channel (Google, Booking.com, ...). Hotels are matched
-  // STRICTLY by PMS ID — this feed never creates hotels. Group-wide
-  // "All Hotels" per-channel rows are skipped (defensively, never stored).
+  // by NAME — this feed never creates hotels. Group-wide "All Hotels"
+  // per-channel rows are skipped (defensively, never stored).
   if (feedType === "sourceBreakdown") {
     const today = new Date().toISOString().slice(0, 10);
     const allProps = await db.select().from(propertiesTable);
-    const byPmsId = new Map(
-      allProps.filter((p) => p.pmsId).map((p) => [p.pmsId!.toLowerCase(), p]),
-    );
-    const unmatchedPmsIds = new Set<string>();
+    const unmatchedHotels = new Set<string>();
     const hotelsUpdated = new Set<number>();
     const channelsSeen = new Set<string>();
     let groupRowsSkipped = 0;
     let periodEnd: string | null = null;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] as Record<string, unknown>;
-      const pmsIdRaw = str(r["pmsId"])?.toUpperCase() ?? null;
-      const pmsId = pmsIdRaw && pmsIdRaw !== "-" ? pmsIdRaw : null;
       const name = str(r["property"]);
       const channel = str(r["channel"]);
       if (!channel) {
@@ -549,24 +576,32 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         errors.push({ row: i + 1, message: "Missing review channel (Source)" });
         continue;
       }
-      // Portfolio-wide per-channel rows ("Rotana - All Hotels"): skip, never
-      // create as hotels. Also treat any PMS-less row as unmatchable.
-      if (!pmsId) {
-        if (name && /\ball hotels\b/i.test(name)) {
-          groupRowsSkipped++;
-        } else {
-          skipped++;
-          if (name) unmatchedPmsIds.add(name);
-          errors.push({ row: i + 1, message: `No PMS ID for "${name ?? "unknown"}" — row skipped (hotels are never created by this feed)` });
-        }
-        continue;
-      }
-      const prop = byPmsId.get(pmsId.toLowerCase());
-      if (!prop) {
+      if (!name) {
         skipped++;
-        unmatchedPmsIds.add(pmsId);
+        errors.push({ row: i + 1, message: "Missing hotel name — row skipped" });
         continue;
       }
+      // Portfolio-wide per-channel rows ("Rotana - All Hotels"): skip, never
+      // create as hotels.
+      if (/\ball hotels\b/i.test(name)) {
+        groupRowsSkipped++;
+        continue;
+      }
+      const match = matchPropertyByName(allProps, name);
+      if (!match) {
+        skipped++;
+        unmatchedHotels.add(name);
+        continue;
+      }
+      if ("ambiguous" in match) {
+        skipped++;
+        errors.push({
+          row: i + 1,
+          message: `Hotel name "${name}" is ambiguous — similar to: ${match.ambiguous.join(", ")}. Row skipped for manual review.`,
+        });
+        continue;
+      }
+      const prop = match.prop;
       if (user.role === "vp" && prop.areaId !== user.areaId) {
         skipped++;
         continue;
@@ -577,9 +612,9 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         propertyId: prop.id,
         channel,
         periodEnd: date,
-        gri: numLoose(r["gri"]),
-        griChange: numLoose(r["griChange"]),
-        goal: numLoose(r["goal"]),
+        gri: idx100(r["gri"]),
+        griChange: idxChange100(r["griChange"], r["gri"]),
+        goal: idx100(r["goal"]),
         reviews: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
         reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
         positivePct: numLoose(r["positivePct"]),
@@ -619,8 +654,122 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
           periodEnd,
           hotelsUpdated: hotelsUpdated.size,
           channels: channelsSeen.size,
-          unmatchedPmsIds: [...unmatchedPmsIds].sort(),
+          unmatchedHotels: [...unmatchedHotels].sort(),
           groupRowsSkipped,
+        },
+      }),
+    );
+    return;
+  }
+
+  // "Countries Areas" sheet of ReviewPro "Reviews / Results" workbooks: one
+  // row per hotel per guest-origin country. Same conventions as Sources:
+  // hotels matched by NAME, NEVER created. Each hotel's own "GRI" row
+  // (duplicate of the Summary sheet index) is skipped; group-wide
+  // "All Hotels" country rows are stored as the portfolio-wide reference
+  // breakdown (propertyId null) for admins.
+  if (feedType === "countryBreakdown") {
+    const today = new Date().toISOString().slice(0, 10);
+    const allProps = await db.select().from(propertiesTable);
+    const unmatchedHotels = new Set<string>();
+    const hotelsUpdated = new Set<number>();
+    const countriesSeen = new Set<string>();
+    let portfolioRowsStored = 0;
+    let griRowsSkipped = 0;
+    let periodEnd: string | null = null;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] as Record<string, unknown>;
+      const name = str(r["property"]);
+      const country = str(r["country"]);
+      if (!country) {
+        skipped++;
+        errors.push({ row: i + 1, message: "Missing Country/Area value" });
+        continue;
+      }
+      // Each hotel's own "GRI" row inside this sheet duplicates the Summary
+      // sheet's overall index — not country data, skip it.
+      if (/^gri$/i.test(country)) {
+        griRowsSkipped++;
+        continue;
+      }
+      if (!name) {
+        skipped++;
+        errors.push({ row: i + 1, message: "Missing hotel name — row skipped" });
+        continue;
+      }
+      const isGroupRow = /\ball hotels\b/i.test(name);
+      let propertyId: number | null = null;
+      if (isGroupRow) {
+        if (user.role === "vp") {
+          skipped++; // portfolio-wide reference is admin-scope only
+          continue;
+        }
+      } else {
+        const match = matchPropertyByName(allProps, name);
+        if (!match) {
+          skipped++;
+          unmatchedHotels.add(name);
+          continue;
+        }
+        if ("ambiguous" in match) {
+          skipped++;
+          errors.push({
+            row: i + 1,
+            message: `Hotel name "${name}" is ambiguous — similar to: ${match.ambiguous.join(", ")}. Row skipped for manual review.`,
+          });
+          continue;
+        }
+        const prop = match.prop;
+        if (user.role === "vp" && prop.areaId !== user.areaId) {
+          skipped++;
+          continue;
+        }
+        propertyId = prop.id;
+        hotelsUpdated.add(prop.id);
+        matchedProps.add(prop.name);
+      }
+      const date = isoDate(r["date"]) ?? today;
+      periodEnd = date;
+      const values = {
+        propertyId,
+        country,
+        periodEnd: date,
+        gri: idx100(r["gri"]),
+        griChange: idxChange100(r["griChange"], r["gri"]),
+        reviews: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
+        reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
+        mentions: numLoose(r["mentions"]),
+        mentionsChange: numLoose(r["mentionsChange"]),
+      };
+      const upserted = await db
+        .insert(countryStatsTable)
+        .values(values)
+        .onConflictDoUpdate({
+          // matches the NULLS NOT DISTINCT unique constraint
+          target: [countryStatsTable.propertyId, countryStatsTable.country, countryStatsTable.periodEnd],
+          set: values,
+        })
+        .returning({ isInsert: sql<boolean>`(xmax = 0)` });
+      if (upserted[0]?.isInsert) inserted++;
+      else updated++;
+      if (isGroupRow) portfolioRowsStored++;
+      countriesSeen.add(country);
+    }
+    res.json(
+      ImportRowsResponse.parse({
+        inserted,
+        updated,
+        skipped,
+        propertiesCreated: [],
+        propertiesMatched: matchedProps.size,
+        errors: errors.slice(0, 80),
+        countriesSummary: {
+          periodEnd,
+          hotelsUpdated: hotelsUpdated.size,
+          countries: countriesSeen.size,
+          unmatchedHotels: [...unmatchedHotels].sort(),
+          portfolioRowsStored,
+          griRowsSkipped,
         },
       }),
     );
@@ -629,13 +778,10 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
 
   // Survey "Results By Questions" export: pre-parsed block rows from the
   // client. Stat rows carry per-hotel aggregates for one question; comment
-  // rows carry free-text guest feedback. Hotels are matched strictly by
-  // PMS ID — this feed NEVER creates hotels.
+  // rows carry free-text guest feedback. Hotels are matched by NAME —
+  // this feed NEVER creates hotels.
   if (feedType === "surveyQuestions") {
     const allProps = await db.select().from(propertiesTable);
-    const byPmsId = new Map(
-      allProps.filter((p) => p.pmsId).map((p) => [p.pmsId!.toUpperCase(), p]),
-    );
     const metricHotels = new Map<string, { label: string; hotels: Set<number> }>();
     const unmatched = new Set<string>();
     let commentsInserted = 0;
@@ -651,22 +797,33 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       const pEnd = isoDate(r["periodEnd"]);
       if (pStart) periodStart = pStart;
       if (pEnd) periodEnd = pEnd;
-      const pmsId = str(r["pmsId"])?.toUpperCase() ?? null;
       const hotelName = str(r["hotel"]);
-      const isGroupTotal =
-        !pmsId && !!hotelName && /all hotels/i.test(hotelName);
+      const isGroupTotal = !!hotelName && /all hotels/i.test(hotelName);
 
-      // Resolve hotel strictly by PMS ID (group totals resolve to null)
+      // Resolve hotel by name (group totals resolve to null)
       let propertyId: number | null = null;
       if (!isGroupTotal) {
-        const prop = pmsId ? byPmsId.get(pmsId) : undefined;
-        if (!prop) {
+        if (!hotelName) {
           skipped++;
-          if (pmsId) unmatched.add(pmsId);
-          else if (rowKind === "stat")
-            errors.push({ row: i + 1, message: `No PMS ID for "${hotelName ?? "?"}" — row skipped` });
+          if (rowKind === "stat")
+            errors.push({ row: i + 1, message: "Missing hotel name — row skipped" });
           continue;
         }
+        const match = matchPropertyByName(allProps, hotelName);
+        if (!match) {
+          skipped++;
+          unmatched.add(hotelName);
+          continue;
+        }
+        if ("ambiguous" in match) {
+          skipped++;
+          errors.push({
+            row: i + 1,
+            message: `Hotel name "${hotelName}" is ambiguous — similar to: ${match.ambiguous.join(", ")}. Row skipped for manual review.`,
+          });
+          continue;
+        }
+        const prop = match.prop;
         if (user.role === "vp" && prop.areaId !== user.areaId) {
           skipped++;
           continue;
@@ -803,7 +960,7 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
           })),
           commentsInserted,
           commentsUpdated,
-          unmatchedPmsIds: [...unmatched].sort(),
+          unmatchedHotels: [...unmatched].sort(),
         },
       }),
     );
@@ -836,6 +993,14 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
           user.role === "vp"
             ? "Property not found in your area"
             : "Could not resolve property/area",
+      });
+      continue;
+    }
+    if ("ambiguous" in resolved) {
+      skipped++;
+      errors.push({
+        row: i + 1,
+        message: `Hotel name "${propertyName}" is ambiguous — similar to: ${resolved.ambiguous.join(", ")}. Row skipped for manual review.`,
       });
       continue;
     }

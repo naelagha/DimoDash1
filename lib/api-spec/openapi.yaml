@@ -470,6 +470,31 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ChannelBreakdown"
+  /analytics/properties/{propertyId}/countries:
+    get:
+      operationId: getPropertyCountries
+      tags: [analytics]
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Latest guest-origin (country/market) breakdown for one hotel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [periodEnd, countries]
+                properties:
+                  periodEnd:
+                    type: [string, "null"]
+                  countries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CountryBreakdown"
   /analytics/sentiment:
     get:
       operationId: getSentiment
@@ -923,7 +948,7 @@ components:
       properties:
         feedType:
           type: string
-          enum: [surveys, reviews, griSummary, surveyQuestions, sourceBreakdown]
+          enum: [surveys, reviews, griSummary, surveyQuestions, sourceBreakdown, countryBreakdown]
         rows:
           type: array
           items:
@@ -958,7 +983,7 @@ components:
         questionSummary:
           type: object
           description: Present only for surveyQuestions imports
-          required: [metrics, commentsInserted, commentsUpdated, unmatchedPmsIds]
+          required: [metrics, commentsInserted, commentsUpdated, unmatchedHotels]
           properties:
             periodStart:
               type: [string, "null"]
@@ -980,14 +1005,14 @@ components:
               type: number
             commentsUpdated:
               type: number
-            unmatchedPmsIds:
+            unmatchedHotels:
               type: array
               items:
                 type: string
         sourcesSummary:
           type: object
           description: Present only for sourceBreakdown imports
-          required: [hotelsUpdated, channels, unmatchedPmsIds, groupRowsSkipped]
+          required: [hotelsUpdated, channels, unmatchedHotels, groupRowsSkipped]
           properties:
             periodEnd:
               type: [string, "null"]
@@ -995,12 +1020,49 @@ components:
               type: number
             channels:
               type: number
-            unmatchedPmsIds:
+            unmatchedHotels:
               type: array
               items:
                 type: string
             groupRowsSkipped:
               type: number
+        countriesSummary:
+          type: object
+          description: Present only for countryBreakdown imports
+          required: [hotelsUpdated, countries, unmatchedHotels, portfolioRowsStored, griRowsSkipped]
+          properties:
+            periodEnd:
+              type: [string, "null"]
+            hotelsUpdated:
+              type: number
+            countries:
+              type: number
+            unmatchedHotels:
+              type: array
+              items:
+                type: string
+            portfolioRowsStored:
+              type: number
+            griRowsSkipped:
+              type: number
+    CountryBreakdown:
+      type: object
+      required: [country]
+      properties:
+        country:
+          type: string
+        gri:
+          type: [number, "null"]
+        griChange:
+          type: [number, "null"]
+        reviews:
+          type: [number, "null"]
+        reviewsChange:
+          type: [number, "null"]
+        mentions:
+          type: [number, "null"]
+        mentionsChange:
+          type: [number, "null"]
     ChannelBreakdown:
       type: object
       required: [channel]

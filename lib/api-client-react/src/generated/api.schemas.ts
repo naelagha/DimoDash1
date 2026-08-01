@@ -194,6 +194,7 @@ export const ImportInputFeedType = {
   griSummary: 'griSummary',
   surveyQuestions: 'surveyQuestions',
   sourceBreakdown: 'sourceBreakdown',
+  countryBreakdown: 'countryBreakdown',
 } as const;
 
 export type ImportInputRowsItem = { [key: string]: unknown };
@@ -225,7 +226,7 @@ export type ImportResultQuestionSummary = {
   metrics: ImportResultQuestionSummaryMetricsItem[];
   commentsInserted: number;
   commentsUpdated: number;
-  unmatchedPmsIds: string[];
+  unmatchedHotels: string[];
 };
 
 /**
@@ -236,8 +237,21 @@ export type ImportResultSourcesSummary = {
   periodEnd?: string | null;
   hotelsUpdated: number;
   channels: number;
-  unmatchedPmsIds: string[];
+  unmatchedHotels: string[];
   groupRowsSkipped: number;
+};
+
+/**
+ * Present only for countryBreakdown imports
+ */
+export type ImportResultCountriesSummary = {
+  /** @nullable */
+  periodEnd?: string | null;
+  hotelsUpdated: number;
+  countries: number;
+  unmatchedHotels: string[];
+  portfolioRowsStored: number;
+  griRowsSkipped: number;
 };
 
 export interface ImportResult {
@@ -251,6 +265,24 @@ export interface ImportResult {
   questionSummary?: ImportResultQuestionSummary;
   /** Present only for sourceBreakdown imports */
   sourcesSummary?: ImportResultSourcesSummary;
+  /** Present only for countryBreakdown imports */
+  countriesSummary?: ImportResultCountriesSummary;
+}
+
+export interface CountryBreakdown {
+  country: string;
+  /** @nullable */
+  gri?: number | null;
+  /** @nullable */
+  griChange?: number | null;
+  /** @nullable */
+  reviews?: number | null;
+  /** @nullable */
+  reviewsChange?: number | null;
+  /** @nullable */
+  mentions?: number | null;
+  /** @nullable */
+  mentionsChange?: number | null;
 }
 
 export interface ChannelBreakdown {
@@ -721,6 +753,12 @@ export type GetPropertyChannels200 = {
   /** @nullable */
   periodEnd: string | null;
   channels: ChannelBreakdown[];
+};
+
+export type GetPropertyCountries200 = {
+  /** @nullable */
+  periodEnd: string | null;
+  countries: CountryBreakdown[];
 };
 
 export type GetSentimentParams = {

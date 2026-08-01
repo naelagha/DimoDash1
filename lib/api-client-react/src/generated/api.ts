@@ -34,6 +34,7 @@ import type {
   GetFacilitiesAnalyticsParams,
   GetOverviewParams,
   GetPropertyChannels200,
+  GetPropertyCountries200,
   GetPropertyScoresParams,
   GetResponsesAnalyticsParams,
   GetRestaurantPerformanceParams,
@@ -2128,6 +2129,77 @@ export function useGetPropertyChannels<TData = Awaited<ReturnType<typeof getProp
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetPropertyChannelsQueryOptions(propertyId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPropertyCountriesUrl = (propertyId: number,) => {
+
+
+
+
+  return `/api/analytics/properties/${propertyId}/countries`
+}
+
+export const getPropertyCountries = async (propertyId: number, options?: Parameters<typeof customFetch>[1]): Promise<GetPropertyCountries200> => {
+
+  return customFetch<GetPropertyCountries200>(getGetPropertyCountriesUrl(propertyId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPropertyCountriesQueryKey = (propertyId: number,) => {
+    return [
+    `/api/analytics/properties/${propertyId}/countries`
+    ] as const;
+    }
+
+
+export const getGetPropertyCountriesQueryOptions = <TData = Awaited<ReturnType<typeof getPropertyCountries>>, TError = ErrorType<unknown>>(propertyId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPropertyCountries>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPropertyCountriesQueryKey(propertyId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPropertyCountries>>> = ({ signal }) => getPropertyCountries(propertyId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: propertyId !== null && propertyId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPropertyCountries>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPropertyCountriesQueryResult = NonNullable<Awaited<ReturnType<typeof getPropertyCountries>>>
+export type GetPropertyCountriesQueryError = ErrorType<unknown>
+
+
+
+export function useGetPropertyCountries<TData = Awaited<ReturnType<typeof getPropertyCountries>>, TError = ErrorType<unknown>>(
+ propertyId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPropertyCountries>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPropertyCountriesQueryOptions(propertyId,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

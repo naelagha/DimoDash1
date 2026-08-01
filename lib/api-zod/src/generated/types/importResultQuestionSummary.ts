@@ -18,5 +18,5 @@ export type ImportResultQuestionSummary = {
   metrics: ImportResultQuestionSummaryMetricsItem[];
   commentsInserted: number;
   commentsUpdated: number;
-  unmatchedPmsIds: string[];
+  unmatchedHotels: string[];
 };

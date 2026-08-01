@@ -15,6 +15,7 @@ import { parseQuestionFile, toImportRows } from "./questionBlocks";
 export type SheetType =
   | "griSummary"
   | "sourceBreakdown"
+  | "countryBreakdown"
   | "surveyQuestions"
   | "surveys"
   | "reviews"
@@ -33,6 +34,7 @@ export interface SheetPlan {
 export const SHEET_TYPE_LABELS: Record<SheetType, string> = {
   griSummary: "GRI Summary (per-hotel rollup)",
   sourceBreakdown: "Sources (per-hotel channel breakdown)",
+  countryBreakdown: "Countries Areas (guest-origin breakdown)",
   surveyQuestions: "Survey Results by Question",
   surveys: "Post-Stay Surveys",
   reviews: "Public Reviews & GRI",
@@ -99,16 +101,19 @@ function rowCompact(row: string[]): string[] {
 
 /** Shape-detect one sheet's content. */
 export function detectSheetType(rows: string[][]): SheetType {
-  // Block-based "Results By Questions": the PMS ID/Hotel header repeats once
-  // per question block.
-  let pmsHotelHeaders = 0;
+  // Block-based "Results By Questions": the Hotel header repeats once per
+  // question block (alongside per-question columns like Score/Responses).
+  let repeatedHotelHeaders = 0;
   for (const r of rows) {
     const cells = rowCompact(r);
-    if (cells.includes("pmsid") && cells.some((c) => c === "hotel" || c === "property")) {
-      pmsHotelHeaders++;
+    if (
+      cells.some((c) => c === "hotel" || c === "property") &&
+      cells.some((c) => c === "pmsid" || c === "score" || c === "responses" || c === "comment")
+    ) {
+      repeatedHotelHeaders++;
     }
   }
-  if (pmsHotelHeaders >= 2) return "surveyQuestions";
+  if (repeatedHotelHeaders >= 2) return "surveyQuestions";
 
   const limit = Math.min(rows.length, 15);
   for (let i = 0; i < limit; i++) {
@@ -116,18 +121,30 @@ export function detectSheetType(rows: string[][]): SheetType {
     const nonEmpty = cells.filter((c) => c !== "").length;
     if (nonEmpty < 2) continue;
     const has = (...keys: string[]) => keys.some((k) => cells.includes(k));
-    if (cells.includes("pmsid") && has("hotel", "property")) {
-      // Mutually exclusive signatures — a bare PMS ID + Hotel + Index header
-      // is NOT enough for either rollup shape (a flat per-review export can
-      // carry those columns too). Sources needs the Source column plus the
+    if (has("hotel", "property")) {
+      // Mutually exclusive signatures — a bare Hotel + Index header is NOT
+      // enough for either rollup shape (a flat per-review export can carry
+      // those columns too). Sources needs the Source column plus the
       // sentiment split; the Summary rollup needs Index plus its companion
       // rollup metrics (Mentions/Goal) and the repeated Change columns.
+      // (A PMS ID column may still be present in the file; it is ignored —
+      // hotels are identified by name only.)
       const changeCols = cells.filter((c) => /^change/.test(c)).length;
       if (has("source") && has("positive") && has("negative")) return "sourceBreakdown";
+      if (has("countryarea", "country", "countryregion", "nationality") && changeCols >= 1) {
+        return "countryBreakdown";
+      }
       if (has("index", "gri") && has("mentions", "goal", "target") && changeCols >= 1) {
         return "griSummary";
       }
-      // PMS ID header without a recognizable rollup signature: ambiguous —
+      // Flat per-record exports also carry a Hotel/Property column
+      if (has("nps", "recommend", "problemresolution") && has("date", "surveydate", "submitted")) {
+        return "surveys";
+      }
+      if (has("rating", "reviewtext", "stars") && has("date", "reviewdate")) {
+        return "reviews";
+      }
+      // Hotel header without a recognizable signature: ambiguous —
       // never guess (a wrong route would store bogus hotel snapshots).
       return "unknown";
     }
@@ -221,7 +238,7 @@ function rowsFromMapping(
 }
 
 const GRI_SUMMARY_BASES: Record<string, string> = {
-  pmsid: "pmsId", hotel: "property", property: "property", area: "area",
+  hotel: "property", property: "property", area: "area",
   index: "gri", gri: "gri", reviews: "reviews", mentions: "mentions",
   goal: "goal", target: "goal",
 };
@@ -230,7 +247,7 @@ const GRI_SUMMARY_CHANGES: Record<string, string> = {
 };
 
 const SOURCES_BASES: Record<string, string> = {
-  pmsid: "pmsId", hotel: "property", property: "property",
+  hotel: "property", property: "property",
   source: "channel", index: "gri", gri: "gri", goal: "goal", target: "goal",
   reviews: "reviews", positive: "positivePct", neutral: "neutralPct",
   negative: "negativePct", mentions: "mentions",
@@ -238,6 +255,42 @@ const SOURCES_BASES: Record<string, string> = {
 const SOURCES_CHANGES: Record<string, string> = {
   gri: "griChange", reviews: "reviewsChange", mentions: "mentionsChange",
 };
+
+const COUNTRIES_BASES: Record<string, string> = {
+  hotel: "property", property: "property",
+  countryarea: "country", country: "country", countryregion: "country",
+  nationality: "country", index: "gri", gri: "gri",
+  reviews: "reviews", mentions: "mentions",
+};
+const COUNTRIES_CHANGES: Record<string, string> = {
+  gri: "griChange", reviews: "reviewsChange", mentions: "mentionsChange",
+};
+
+/**
+ * ReviewPro workbooks are inconsistent about the Index scale: some export
+ * percent strings ("93.1%"), others raw decimals (0.931). Detect the
+ * raw-decimal form sheet-wide (every parseable Index ≤ 1) and scale Index,
+ * goal AND their Change columns ×100 so the server always sees 0-100.
+ */
+function normalizeIndexScale(rows: Array<Record<string, unknown>>): void {
+  const parse = (v: unknown): number | null => {
+    const s = String(v ?? "").trim();
+    if (!s || s === "-" || s === "–") return null;
+    if (s.endsWith("%")) return null; // percent string → already 0-100
+    const n = Number(s.replace(/^\+/, "").replace(/,/g, ""));
+    return Number.isFinite(n) ? n : null;
+  };
+  const griVals = rows.map((r) => parse(r["gri"])).filter((n): n is number => n != null);
+  if (griVals.length === 0) return;
+  const decimalForm = griVals.every((n) => Math.abs(n) <= 1) && griVals.some((n) => n > 0);
+  if (!decimalForm) return;
+  for (const r of rows) {
+    for (const field of ["gri", "goal", "griChange"]) {
+      const n = parse(r[field]);
+      if (n != null) r[field] = String(Math.round(n * 1000) / 10);
+    }
+  }
+}
 
 /** Flat per-response survey / per-review sheets: simple alias mapping. */
 const FLAT_ALIASES: Array<[RegExp, string]> = [
@@ -312,19 +365,23 @@ export function buildSheetPlan(name: string, rows: string[][]): SheetPlan {
       note: `${parsed.blocks.length} question block${parsed.blocks.length === 1 ? "" : "s"}`,
     };
   }
-  if (type === "griSummary" || type === "sourceBreakdown") {
-    const required = type === "sourceBreakdown"
-      ? [["pmsid"], ["hotel", "property"], ["source"]]
-      : [["pmsid"], ["hotel", "property"]];
+  if (type === "griSummary" || type === "sourceBreakdown" || type === "countryBreakdown") {
+    const required =
+      type === "sourceBreakdown"
+        ? [["hotel", "property"], ["source"]]
+        : type === "countryBreakdown"
+          ? [["hotel", "property"], ["countryarea", "country", "countryregion", "nationality"]]
+          : [["hotel", "property"], ["index", "gri"]];
     const headerIndex = findHeaderIndex(rows, required);
     const idx = headerIndex >= 0 ? headerIndex : 0;
     const reportDate = detectReportDate(rows, idx);
     const byIndex = mapColumns(
       rows[idx] ?? [],
-      type === "sourceBreakdown" ? SOURCES_BASES : GRI_SUMMARY_BASES,
-      type === "sourceBreakdown" ? SOURCES_CHANGES : GRI_SUMMARY_CHANGES,
+      type === "sourceBreakdown" ? SOURCES_BASES : type === "countryBreakdown" ? COUNTRIES_BASES : GRI_SUMMARY_BASES,
+      type === "sourceBreakdown" ? SOURCES_CHANGES : type === "countryBreakdown" ? COUNTRIES_CHANGES : GRI_SUMMARY_CHANGES,
     );
     const mapped = rowsFromMapping(bodyRows(rows, idx), byIndex, reportDate);
+    normalizeIndexScale(mapped);
     return { name, type, rows: mapped, rowCount: mapped.length, reportDate };
   }
   // surveys / reviews flat shapes

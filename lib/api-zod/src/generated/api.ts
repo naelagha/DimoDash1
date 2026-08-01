@@ -363,7 +363,7 @@ export const SaveMappingResponse = zod.object({
 
 
 export const ImportRowsBody = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions', 'sourceBreakdown']),
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions', 'sourceBreakdown', 'countryBreakdown']),
   "rows": zod.array(zod.record(zod.string(), zod.unknown()))
 })
 
@@ -387,15 +387,23 @@ export const ImportRowsResponse = zod.object({
 })),
   "commentsInserted": zod.number(),
   "commentsUpdated": zod.number(),
-  "unmatchedPmsIds": zod.array(zod.string())
+  "unmatchedHotels": zod.array(zod.string())
 }).optional().describe('Present only for surveyQuestions imports'),
   "sourcesSummary": zod.object({
   "periodEnd": zod.string().nullish(),
   "hotelsUpdated": zod.number(),
   "channels": zod.number(),
-  "unmatchedPmsIds": zod.array(zod.string()),
+  "unmatchedHotels": zod.array(zod.string()),
   "groupRowsSkipped": zod.number()
-}).optional().describe('Present only for sourceBreakdown imports')
+}).optional().describe('Present only for sourceBreakdown imports'),
+  "countriesSummary": zod.object({
+  "periodEnd": zod.string().nullish(),
+  "hotelsUpdated": zod.number(),
+  "countries": zod.number(),
+  "unmatchedHotels": zod.array(zod.string()),
+  "portfolioRowsStored": zod.number(),
+  "griRowsSkipped": zod.number()
+}).optional().describe('Present only for countryBreakdown imports')
 })
 
 
@@ -534,6 +542,24 @@ export const GetPropertyChannelsResponse = zod.object({
   "positivePct": zod.number().nullish(),
   "neutralPct": zod.number().nullish(),
   "negativePct": zod.number().nullish(),
+  "mentions": zod.number().nullish(),
+  "mentionsChange": zod.number().nullish()
+}))
+})
+
+
+export const GetPropertyCountriesParams = zod.object({
+  "propertyId": zod.coerce.number()
+})
+
+export const GetPropertyCountriesResponse = zod.object({
+  "periodEnd": zod.string().nullable(),
+  "countries": zod.array(zod.object({
+  "country": zod.string(),
+  "gri": zod.number().nullish(),
+  "griChange": zod.number().nullish(),
+  "reviews": zod.number().nullish(),
+  "reviewsChange": zod.number().nullish(),
   "mentions": zod.number().nullish(),
   "mentionsChange": zod.number().nullish()
 }))

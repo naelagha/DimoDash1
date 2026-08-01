@@ -15,4 +15,5 @@ export const ImportInputFeedType = {
   griSummary: 'griSummary',
   surveyQuestions: 'surveyQuestions',
   sourceBreakdown: 'sourceBreakdown',
+  countryBreakdown: 'countryBreakdown',
 } as const;

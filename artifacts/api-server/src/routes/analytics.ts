@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, areasTable, restaurantsTable, propertiesTable, channelStatsTable, type GriSnapshot, type Review, type Survey } from "@workspace/db";
+import { db, areasTable, restaurantsTable, propertiesTable, channelStatsTable, countryStatsTable, type GriSnapshot, type Review, type Survey } from "@workspace/db";
 import {
   GetOverviewResponse,
   GetPropertyScoresResponse,
@@ -8,6 +8,7 @@ import {
   GetRestaurantPerformanceResponse,
   GetFacilitiesAnalyticsResponse,
   GetPropertyChannelsResponse,
+  GetPropertyCountriesResponse,
 } from "@workspace/api-zod";
 import { requireAuth, currentUser } from "../middlewares/auth";
 import {
@@ -594,6 +595,49 @@ router.get(
         mentionsChange: r.mentionsChange,
       }));
     res.json(GetPropertyChannelsResponse.parse({ periodEnd, channels }));
+  },
+);
+
+// Latest guest-origin (country/market) breakdown for one hotel, from the
+// "Countries Areas" sheet imports. Latest reporting period only.
+router.get(
+  "/analytics/properties/:propertyId/countries",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const user = currentUser(res);
+    const propertyId = Number(req.params["propertyId"]);
+    if (!Number.isFinite(propertyId)) {
+      res.status(400).json({ message: "Invalid property id" });
+      return;
+    }
+    const prop = (
+      await db.select().from(propertiesTable).where(eq(propertiesTable.id, propertyId))
+    )[0];
+    if (!prop || (user.role === "vp" && prop.areaId !== user.areaId)) {
+      res.status(404).json({ message: "Property not found" });
+      return;
+    }
+    const all = await db
+      .select()
+      .from(countryStatsTable)
+      .where(eq(countryStatsTable.propertyId, propertyId));
+    const periodEnd = all.reduce<string | null>(
+      (max, r) => (max == null || r.periodEnd > max ? r.periodEnd : max),
+      null,
+    );
+    const countries = all
+      .filter((r) => r.periodEnd === periodEnd)
+      .sort((a, b) => (b.reviews ?? 0) - (a.reviews ?? 0))
+      .map((r) => ({
+        country: r.country,
+        gri: r.gri,
+        griChange: r.griChange,
+        reviews: r.reviews,
+        reviewsChange: r.reviewsChange,
+        mentions: r.mentions,
+        mentionsChange: r.mentionsChange,
+      }));
+    res.json(GetPropertyCountriesResponse.parse({ periodEnd, countries }));
   },
 );
 

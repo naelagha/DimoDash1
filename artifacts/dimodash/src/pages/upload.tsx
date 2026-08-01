@@ -87,7 +87,7 @@ export default function UploadPage() {
     "reviewText", "responded", "respondedDate", "restaurant", "gri"
   ];
   const griSummaryFields = [
-    "pmsId", "property", "area", "gri", "griChange", "reviews",
+    "property", "area", "gri", "griChange", "reviews",
     "reviewsChange", "mentions", "mentionsChange", "goal", "date"
   ];
   const targetFields =
@@ -118,7 +118,6 @@ export default function UploadPage() {
       [/^reviewtext/, "reviewText"],
       [/^responded$/, "responded"],
       [/^(restaurant|outlet)$/, "restaurant"],
-      [/^(pmsid|hotelcode|propertycode|code)$/, "pmsId"],
       [/^(gri|index)$/, "gri"],
       [/^gri/, "gri"],
       [/^(reviews|reviewcount|totalreviews)$/, "reviews"],
@@ -424,7 +423,7 @@ export default function UploadPage() {
           {feedType === "surveyQuestions" && (
             <p className="text-sm text-muted-foreground mt-3">
               ReviewPro "Results By Questions" export: question blocks with repeating headers and
-              per-hotel sub-sections. Hotels are matched strictly by PMS ID (never created). Updates
+              per-hotel sub-sections. Hotels are matched by hotel name (never created). Updates
               question metrics (e.g. Problem Resolution) and imports guest comments into sentiment analysis.
             </p>
           )}
@@ -441,7 +440,7 @@ export default function UploadPage() {
         <CardHeader>
           <CardTitle>2. Upload File</CardTitle>
           <CardDescription>
-            Supports .csv and native Excel (.xlsx) exports from ReviewPro or standard PMS dumps.
+            Supports .csv and native Excel (.xlsx) exports from ReviewPro or similar reporting tools.
             Excel workbooks are read whole: every sheet is detected and imported — including
             multi-sheet reports like "Summary" + "Sources".
           </CardDescription>
@@ -542,9 +541,26 @@ export default function UploadPage() {
                           {s.result.sourcesSummary.groupRowsSkipped > 0 && (
                             <> {" · "}group rows skipped: <span className="font-semibold">{s.result.sourcesSummary.groupRowsSkipped}</span></>
                           )}
-                          {s.result.sourcesSummary.unmatchedPmsIds?.length > 0 && (
+                          {s.result.sourcesSummary.unmatchedHotels?.length > 0 && (
                             <span className="text-amber-700 dark:text-amber-400">
-                              {" · "}unmatched PMS IDs: {s.result.sourcesSummary.unmatchedPmsIds.join(", ")}
+                              {" · "}unmatched hotels: {s.result.sourcesSummary.unmatchedHotels.join(", ")}
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      {s.result.countriesSummary && (
+                        <p>
+                          <span className="font-semibold">{s.result.countriesSummary.hotelsUpdated}</span> hotels across{" "}
+                          <span className="font-semibold">{s.result.countriesSummary.countries}</span> guest countries
+                          {s.result.countriesSummary.portfolioRowsStored > 0 && (
+                            <> {" · "}portfolio rows stored: <span className="font-semibold">{s.result.countriesSummary.portfolioRowsStored}</span></>
+                          )}
+                          {s.result.countriesSummary.griRowsSkipped > 0 && (
+                            <> {" · "}per-hotel GRI rows skipped: <span className="font-semibold">{s.result.countriesSummary.griRowsSkipped}</span></>
+                          )}
+                          {s.result.countriesSummary.unmatchedHotels?.length > 0 && (
+                            <span className="text-amber-700 dark:text-amber-400">
+                              {" · "}unmatched hotels: {s.result.countriesSummary.unmatchedHotels.join(", ")}
                             </span>
                           )}
                         </p>
@@ -767,10 +783,10 @@ export default function UploadPage() {
                     <>, <span className="font-semibold">{importResult.questionSummary.commentsUpdated}</span> updated (re-import)</>
                   )}
                 </p>
-                {importResult.questionSummary.unmatchedPmsIds?.length > 0 && (
+                {importResult.questionSummary.unmatchedHotels?.length > 0 && (
                   <p className="text-amber-700 dark:text-amber-400">
-                    Unmatched PMS IDs (no existing hotel, rows skipped):{" "}
-                    <span className="font-semibold">{importResult.questionSummary.unmatchedPmsIds.join(", ")}</span>
+                    Unmatched hotels (no existing hotel, rows skipped):{" "}
+                    <span className="font-semibold">{importResult.questionSummary.unmatchedHotels.join(", ")}</span>
                   </p>
                 )}
               </div>

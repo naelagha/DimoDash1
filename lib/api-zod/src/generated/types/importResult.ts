@@ -5,6 +5,7 @@
  * DimoDash guest-experience command center API (ReviewPro metric model + DMAIC)
  * OpenAPI spec version: 0.2.0
  */
+import type { ImportResultCountriesSummary } from './importResultCountriesSummary';
 import type { ImportResultErrorsItem } from './importResultErrorsItem';
 import type { ImportResultQuestionSummary } from './importResultQuestionSummary';
 import type { ImportResultSourcesSummary } from './importResultSourcesSummary';
@@ -20,4 +21,6 @@ export interface ImportResult {
   questionSummary?: ImportResultQuestionSummary;
   /** Present only for sourceBreakdown imports */
   sourcesSummary?: ImportResultSourcesSummary;
+  /** Present only for countryBreakdown imports */
+  countriesSummary?: ImportResultCountriesSummary;
 }

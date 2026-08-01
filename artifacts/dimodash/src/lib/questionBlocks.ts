@@ -112,7 +112,12 @@ function isBlankRow(row: string[]): boolean {
 
 function isHeaderRow(row: string[]): boolean {
   const norm = row.map((c) => cellNorm(c).toLowerCase());
-  return norm.includes("pms id") && norm.includes("hotel");
+  // Hotel column plus any per-question data column; "PMS ID" may or may not
+  // be present (it is ignored — hotels are identified by name only).
+  return (
+    norm.includes("hotel") &&
+    norm.some((c) => c === "pms id" || c === "score" || /^responses?$/.test(c) || c === "comment")
+  );
 }
 
 /** Column roles derived from one header row, duplicates resolved by POSITION */
@@ -281,7 +286,7 @@ export function parseQuestionFile(rows: string[][]): ParsedQuestionFile {
       curStat = {
         pmsId: curPms,
         hotel: curHotel,
-        isGroupTotal: !curPms && !!curHotel && /all hotels/i.test(curHotel),
+        isGroupTotal: !!curHotel && /all hotels/i.test(curHotel),
         score: header.score != null ? numLoose(at(row, header.score)) : null,
         scoreChange:
           header.scoreChange != null ? numLoose(at(row, header.scoreChange)) : null,
@@ -339,7 +344,6 @@ export function toImportRows(parsed: ParsedQuestionFile): Array<Record<string, u
           rowKind: "comment",
           question: block.title,
           ...period,
-          pmsId: c.pmsId,
           hotel: c.hotel,
           guestName: c.guestName,
           room: c.room,
@@ -356,7 +360,6 @@ export function toImportRows(parsed: ParsedQuestionFile): Array<Record<string, u
           question: block.title,
           kind: block.kind,
           ...period,
-          pmsId: s.pmsId,
           hotel: s.hotel,
           score: s.score,
           scoreChange: s.scoreChange,

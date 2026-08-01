@@ -4,6 +4,8 @@ import {
   getGetPropertyScoresQueryKey,
   useGetPropertyChannels,
   getGetPropertyChannelsQueryKey,
+  useGetPropertyCountries,
+  getGetPropertyCountriesQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -21,6 +23,55 @@ function Delta({ value }: { value: number | null | undefined }) {
   );
 }
 
+/** Guest-origin (country/market) breakdown (from the "Countries Areas" sheet import). */
+function CountryPanel({ propertyId }: { propertyId: number }) {
+  const { data, isLoading } = useGetPropertyCountries(propertyId, {
+    query: { queryKey: getGetPropertyCountriesQueryKey(propertyId) },
+  });
+  if (isLoading) return <div className="h-10 animate-pulse bg-muted rounded" />;
+  if (!data || data.countries.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground py-1">
+        No guest-origin data yet — import a ReviewPro "Reviews / Results" workbook (Countries Areas sheet) to see top markets.
+      </p>
+    );
+  }
+  const top = data.countries.slice(0, 10);
+  const maxReviews = Math.max(...top.map((c) => c.reviews ?? 0), 1);
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+        Top guest markets{data.periodEnd ? ` — period ending ${data.periodEnd}` : ""}
+        {data.countries.length > top.length ? ` (top ${top.length} of ${data.countries.length})` : ""}
+      </p>
+      <div className="grid grid-cols-[minmax(9rem,1.2fr)_minmax(8rem,1fr)_6rem_5rem_5rem] gap-x-4 gap-y-1.5 items-center text-sm">
+        <span className="text-[11px] font-medium text-muted-foreground">Country</span>
+        <span className="text-[11px] font-medium text-muted-foreground">Share of reviews</span>
+        <span className="text-[11px] font-medium text-muted-foreground text-right">Index</span>
+        <span className="text-[11px] font-medium text-muted-foreground text-right">Reviews</span>
+        <span className="text-[11px] font-medium text-muted-foreground text-right">Mentions</span>
+        {top.map((c) => (
+          <Fragment key={c.country}>
+            <span className="font-medium truncate">{c.country}</span>
+            <span className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
+              <span className="bg-sky-500" style={{ width: `${((c.reviews ?? 0) / maxReviews) * 100}%` }} />
+            </span>
+            <span className="text-right">
+              <span className="font-semibold">{formatNumber(c.gri)}</span> <Delta value={c.griChange} />
+            </span>
+            <span className="text-right">
+              {c.reviews ?? "–"} <Delta value={c.reviewsChange} />
+            </span>
+            <span className="text-right">
+              {c.mentions != null ? formatNumber(c.mentions) : "–"} <Delta value={c.mentionsChange} />
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Per-review-channel reputation breakdown (from the "Sources" sheet import). */
 function ChannelBreakdown({ propertyId, colSpan }: { propertyId: number; colSpan: number }) {
   const { data, isLoading } = useGetPropertyChannels(propertyId, {
@@ -28,7 +79,7 @@ function ChannelBreakdown({ propertyId, colSpan }: { propertyId: number; colSpan
   });
   return (
     <TableRow className="bg-muted/30 hover:bg-muted/30">
-      <TableCell colSpan={colSpan} className="p-4">
+      <TableCell colSpan={colSpan} className="p-4 space-y-5">
         {isLoading ? (
           <div className="h-16 animate-pulse bg-muted rounded" />
         ) : !data || data.channels.length === 0 ? (
@@ -90,6 +141,7 @@ function ChannelBreakdown({ propertyId, colSpan }: { propertyId: number; colSpan
             </div>
           </div>
         )}
+        <CountryPanel propertyId={propertyId} />
       </TableCell>
     </TableRow>
   );

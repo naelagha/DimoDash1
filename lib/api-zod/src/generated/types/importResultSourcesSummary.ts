@@ -14,6 +14,6 @@ export type ImportResultSourcesSummary = {
   periodEnd?: string | null;
   hotelsUpdated: number;
   channels: number;
-  unmatchedPmsIds: string[];
+  unmatchedHotels: string[];
   groupRowsSkipped: number;
 };

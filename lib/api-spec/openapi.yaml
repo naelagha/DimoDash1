@@ -445,6 +445,31 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/PropertyScore"
+  /analytics/properties/{propertyId}/channels:
+    get:
+      operationId: getPropertyChannels
+      tags: [analytics]
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Latest per-review-channel reputation breakdown for one hotel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [periodEnd, channels]
+                properties:
+                  periodEnd:
+                    type: [string, "null"]
+                  channels:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChannelBreakdown"
   /analytics/sentiment:
     get:
       operationId: getSentiment
@@ -898,7 +923,7 @@ components:
       properties:
         feedType:
           type: string
-          enum: [surveys, reviews, griSummary, surveyQuestions]
+          enum: [surveys, reviews, griSummary, surveyQuestions, sourceBreakdown]
         rows:
           type: array
           items:
@@ -959,6 +984,49 @@ components:
               type: array
               items:
                 type: string
+        sourcesSummary:
+          type: object
+          description: Present only for sourceBreakdown imports
+          required: [hotelsUpdated, channels, unmatchedPmsIds, groupRowsSkipped]
+          properties:
+            periodEnd:
+              type: [string, "null"]
+            hotelsUpdated:
+              type: number
+            channels:
+              type: number
+            unmatchedPmsIds:
+              type: array
+              items:
+                type: string
+            groupRowsSkipped:
+              type: number
+    ChannelBreakdown:
+      type: object
+      required: [channel]
+      properties:
+        channel:
+          type: string
+        gri:
+          type: [number, "null"]
+        griChange:
+          type: [number, "null"]
+        goal:
+          type: [number, "null"]
+        reviews:
+          type: [number, "null"]
+        reviewsChange:
+          type: [number, "null"]
+        positivePct:
+          type: [number, "null"]
+        neutralPct:
+          type: [number, "null"]
+        negativePct:
+          type: [number, "null"]
+        mentions:
+          type: [number, "null"]
+        mentionsChange:
+          type: [number, "null"]
     DataStatus:
       type: object
       required: [sampleSurveys, sampleReviews, uploadedSurveys, uploadedReviews]

@@ -10,6 +10,7 @@ import {
   griSnapshotsTable,
   indicatorsTable,
   questionStatsTable,
+  channelStatsTable,
   type QuestionDistributionEntry,
 } from "@workspace/db";
 import {
@@ -517,6 +518,110 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
         propertiesCreated: [...createdProps],
         propertiesMatched: matchedProps.size,
         errors: errors.slice(0, 80),
+      }),
+    );
+    return;
+  }
+
+  // "Sources" sheet of ReviewPro "Reviews / Results" workbooks: one row per
+  // hotel per review channel (Google, Booking.com, ...). Hotels are matched
+  // STRICTLY by PMS ID — this feed never creates hotels. Group-wide
+  // "All Hotels" per-channel rows are skipped (defensively, never stored).
+  if (feedType === "sourceBreakdown") {
+    const today = new Date().toISOString().slice(0, 10);
+    const allProps = await db.select().from(propertiesTable);
+    const byPmsId = new Map(
+      allProps.filter((p) => p.pmsId).map((p) => [p.pmsId!.toLowerCase(), p]),
+    );
+    const unmatchedPmsIds = new Set<string>();
+    const hotelsUpdated = new Set<number>();
+    const channelsSeen = new Set<string>();
+    let groupRowsSkipped = 0;
+    let periodEnd: string | null = null;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] as Record<string, unknown>;
+      const pmsIdRaw = str(r["pmsId"])?.toUpperCase() ?? null;
+      const pmsId = pmsIdRaw && pmsIdRaw !== "-" ? pmsIdRaw : null;
+      const name = str(r["property"]);
+      const channel = str(r["channel"]);
+      if (!channel) {
+        skipped++;
+        errors.push({ row: i + 1, message: "Missing review channel (Source)" });
+        continue;
+      }
+      // Portfolio-wide per-channel rows ("Rotana - All Hotels"): skip, never
+      // create as hotels. Also treat any PMS-less row as unmatchable.
+      if (!pmsId) {
+        if (name && /\ball hotels\b/i.test(name)) {
+          groupRowsSkipped++;
+        } else {
+          skipped++;
+          if (name) unmatchedPmsIds.add(name);
+          errors.push({ row: i + 1, message: `No PMS ID for "${name ?? "unknown"}" — row skipped (hotels are never created by this feed)` });
+        }
+        continue;
+      }
+      const prop = byPmsId.get(pmsId.toLowerCase());
+      if (!prop) {
+        skipped++;
+        unmatchedPmsIds.add(pmsId);
+        continue;
+      }
+      if (user.role === "vp" && prop.areaId !== user.areaId) {
+        skipped++;
+        continue;
+      }
+      const date = isoDate(r["date"]) ?? today;
+      periodEnd = date;
+      const values = {
+        propertyId: prop.id,
+        channel,
+        periodEnd: date,
+        gri: numLoose(r["gri"]),
+        griChange: numLoose(r["griChange"]),
+        goal: numLoose(r["goal"]),
+        reviews: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
+        reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
+        positivePct: numLoose(r["positivePct"]),
+        neutralPct: numLoose(r["neutralPct"]),
+        negativePct: numLoose(r["negativePct"]),
+        mentions: numLoose(r["mentions"]),
+        mentionsChange: numLoose(r["mentionsChange"]),
+      };
+      // Atomic upsert on the unique key — safe under concurrent re-imports
+      const upserted = await db
+        .insert(channelStatsTable)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [channelStatsTable.propertyId, channelStatsTable.channel, channelStatsTable.periodEnd],
+          set: values,
+        })
+        .returning({
+          // Postgres: xmax = 0 on a freshly inserted row, non-zero when the
+          // ON CONFLICT update path ran — reliable insert-vs-update signal.
+          isInsert: sql<boolean>`(xmax = 0)`,
+        });
+      if (upserted[0]?.isInsert) inserted++;
+      else updated++;
+      hotelsUpdated.add(prop.id);
+      channelsSeen.add(channel);
+      matchedProps.add(prop.name);
+    }
+    res.json(
+      ImportRowsResponse.parse({
+        inserted,
+        updated,
+        skipped,
+        propertiesCreated: [],
+        propertiesMatched: matchedProps.size,
+        errors: errors.slice(0, 80),
+        sourcesSummary: {
+          periodEnd,
+          hotelsUpdated: hotelsUpdated.size,
+          channels: channelsSeen.size,
+          unmatchedPmsIds: [...unmatchedPmsIds].sort(),
+          groupRowsSkipped,
+        },
       }),
     );
     return;

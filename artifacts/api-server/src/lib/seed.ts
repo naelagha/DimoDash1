@@ -242,9 +242,17 @@ export async function cleanupImportArtifacts(): Promise<void> {
             sql`${surveysTable.propertyId} IN (${sql.join(mergeTargets.map((t) => sql`${t.id}`), sql`, `)})`,
             eq(surveysTable.isSample, false),
             or(isNull(surveysTable.guestName), eq(surveysTable.guestName, "")),
-            or(isNull(surveysTable.comment), eq(surveysTable.comment, "")),
+            // NOTE: no comment condition — the fabricated July 30 batch
+            // carries canned comment texts but no language code, while every
+            // genuine ReviewPro comment import stamps a language. The
+            // creation window below is the exact write burst that produced
+            // both the 83 score-only placeholders and the 18 canned-comment
+            // demo rows (verified against production), so a legitimate
+            // anonymous import can never be caught: anything imported from
+            // now on has a later created_at, and nothing else was written
+            // to these hotels in that window.
             isNull(surveysTable.language),
-            lt(surveysTable.createdAt, new Date("2026-08-01T00:00:00Z")),
+            sql`${surveysTable.createdAt} >= '2026-07-30T12:00:00Z' AND ${surveysTable.createdAt} < '2026-07-31T23:59:59Z'`,
           ),
         )
         .returning({ id: surveysTable.id })

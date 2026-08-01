@@ -193,6 +193,7 @@ export const ImportInputFeedType = {
   reviews: 'reviews',
   griSummary: 'griSummary',
   surveyQuestions: 'surveyQuestions',
+  sourceBreakdown: 'sourceBreakdown',
 } as const;
 
 export type ImportInputRowsItem = { [key: string]: unknown };
@@ -227,6 +228,18 @@ export type ImportResultQuestionSummary = {
   unmatchedPmsIds: string[];
 };
 
+/**
+ * Present only for sourceBreakdown imports
+ */
+export type ImportResultSourcesSummary = {
+  /** @nullable */
+  periodEnd?: string | null;
+  hotelsUpdated: number;
+  channels: number;
+  unmatchedPmsIds: string[];
+  groupRowsSkipped: number;
+};
+
 export interface ImportResult {
   inserted: number;
   updated: number;
@@ -236,6 +249,32 @@ export interface ImportResult {
   errors: ImportResultErrorsItem[];
   /** Present only for surveyQuestions imports */
   questionSummary?: ImportResultQuestionSummary;
+  /** Present only for sourceBreakdown imports */
+  sourcesSummary?: ImportResultSourcesSummary;
+}
+
+export interface ChannelBreakdown {
+  channel: string;
+  /** @nullable */
+  gri?: number | null;
+  /** @nullable */
+  griChange?: number | null;
+  /** @nullable */
+  goal?: number | null;
+  /** @nullable */
+  reviews?: number | null;
+  /** @nullable */
+  reviewsChange?: number | null;
+  /** @nullable */
+  positivePct?: number | null;
+  /** @nullable */
+  neutralPct?: number | null;
+  /** @nullable */
+  negativePct?: number | null;
+  /** @nullable */
+  mentions?: number | null;
+  /** @nullable */
+  mentionsChange?: number | null;
 }
 
 export interface DataStatus {
@@ -676,6 +715,12 @@ areaId?: AreaQueryParameter;
 
 export type GetPropertyScoresParams = {
 areaId?: AreaQueryParameter;
+};
+
+export type GetPropertyChannels200 = {
+  /** @nullable */
+  periodEnd: string | null;
+  channels: ChannelBreakdown[];
 };
 
 export type GetSentimentParams = {

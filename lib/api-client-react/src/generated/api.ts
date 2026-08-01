@@ -33,6 +33,7 @@ import type {
   FacilitiesAnalytics,
   GetFacilitiesAnalyticsParams,
   GetOverviewParams,
+  GetPropertyChannels200,
   GetPropertyScoresParams,
   GetResponsesAnalyticsParams,
   GetRestaurantPerformanceParams,
@@ -2056,6 +2057,77 @@ export function useGetPropertyScores<TData = Awaited<ReturnType<typeof getProper
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetPropertyScoresQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPropertyChannelsUrl = (propertyId: number,) => {
+
+
+
+
+  return `/api/analytics/properties/${propertyId}/channels`
+}
+
+export const getPropertyChannels = async (propertyId: number, options?: Parameters<typeof customFetch>[1]): Promise<GetPropertyChannels200> => {
+
+  return customFetch<GetPropertyChannels200>(getGetPropertyChannelsUrl(propertyId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPropertyChannelsQueryKey = (propertyId: number,) => {
+    return [
+    `/api/analytics/properties/${propertyId}/channels`
+    ] as const;
+    }
+
+
+export const getGetPropertyChannelsQueryOptions = <TData = Awaited<ReturnType<typeof getPropertyChannels>>, TError = ErrorType<unknown>>(propertyId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPropertyChannels>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPropertyChannelsQueryKey(propertyId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPropertyChannels>>> = ({ signal }) => getPropertyChannels(propertyId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: propertyId !== null && propertyId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPropertyChannels>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPropertyChannelsQueryResult = NonNullable<Awaited<ReturnType<typeof getPropertyChannels>>>
+export type GetPropertyChannelsQueryError = ErrorType<unknown>
+
+
+
+export function useGetPropertyChannels<TData = Awaited<ReturnType<typeof getPropertyChannels>>, TError = ErrorType<unknown>>(
+ propertyId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPropertyChannels>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPropertyChannelsQueryOptions(propertyId,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

@@ -1,11 +1,13 @@
 import { Router, type IRouter } from "express";
-import { db, areasTable, restaurantsTable, type GriSnapshot, type Review, type Survey } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { db, areasTable, restaurantsTable, propertiesTable, channelStatsTable, type GriSnapshot, type Review, type Survey } from "@workspace/db";
 import {
   GetOverviewResponse,
   GetPropertyScoresResponse,
   GetSentimentResponse,
   GetRestaurantPerformanceResponse,
   GetFacilitiesAnalyticsResponse,
+  GetPropertyChannelsResponse,
 } from "@workspace/api-zod";
 import { requireAuth, currentUser } from "../middlewares/auth";
 import {
@@ -546,6 +548,52 @@ router.get(
         meeting: facilityRows("meeting"),
       }),
     );
+  },
+);
+
+router.get(
+  "/analytics/properties/:propertyId/channels",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const user = currentUser(res);
+    const propertyId = Number(req.params["propertyId"]);
+    if (!Number.isFinite(propertyId)) {
+      res.status(400).json({ message: "Invalid property id" });
+      return;
+    }
+    const prop = (
+      await db.select().from(propertiesTable).where(eq(propertiesTable.id, propertyId))
+    )[0];
+    if (!prop || (user.role === "vp" && prop.areaId !== user.areaId)) {
+      res.status(404).json({ message: "Property not found" });
+      return;
+    }
+    const all = await db
+      .select()
+      .from(channelStatsTable)
+      .where(eq(channelStatsTable.propertyId, propertyId));
+    // Latest reporting period only
+    const periodEnd = all.reduce<string | null>(
+      (max, r) => (max == null || r.periodEnd > max ? r.periodEnd : max),
+      null,
+    );
+    const channels = all
+      .filter((r) => r.periodEnd === periodEnd)
+      .sort((a, b) => (b.reviews ?? 0) - (a.reviews ?? 0))
+      .map((r) => ({
+        channel: r.channel,
+        gri: r.gri,
+        griChange: r.griChange,
+        goal: r.goal,
+        reviews: r.reviews,
+        reviewsChange: r.reviewsChange,
+        positivePct: r.positivePct,
+        neutralPct: r.neutralPct,
+        negativePct: r.negativePct,
+        mentions: r.mentions,
+        mentionsChange: r.mentionsChange,
+      }));
+    res.json(GetPropertyChannelsResponse.parse({ periodEnd, channels }));
   },
 );
 

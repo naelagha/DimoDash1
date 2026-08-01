@@ -10,3 +10,4 @@ export * from "./appSettings";
 export * from "./columnMappings";
 export * from "./qiProjects";
 export * from "./questionStats";
+export * from "./channelStats";

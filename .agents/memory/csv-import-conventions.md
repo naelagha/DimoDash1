@@ -10,3 +10,5 @@ description: Durable rules for the Data Import feature — duplicate headers, PM
 - GRI Summary feed (`griSummary`) never feeds sentiment/themes — only GRI snapshots (with reviews/mentions volumes + change deltas) and per-hotel `targets.gri` from the Goal column.
 
 - ReviewPro GRI exports use PMS ID "-" as a placeholder (treat as absent, never match/backfill) and include a "Rotana - All Hotels" group-total row — store it as a propertyId-null rollup, never create a hotel.
+
+- ReviewPro .xlsx workbooks are multi-sheet (Summary + Sources); sheets are shape-detected with mutually exclusive header signatures — never route on PMS ID+Index alone, return unknown on ambiguity.

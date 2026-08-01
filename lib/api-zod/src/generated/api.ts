@@ -363,7 +363,7 @@ export const SaveMappingResponse = zod.object({
 
 
 export const ImportRowsBody = zod.object({
-  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions']),
+  "feedType": zod.enum(['surveys', 'reviews', 'griSummary', 'surveyQuestions', 'sourceBreakdown']),
   "rows": zod.array(zod.record(zod.string(), zod.unknown()))
 })
 
@@ -388,7 +388,14 @@ export const ImportRowsResponse = zod.object({
   "commentsInserted": zod.number(),
   "commentsUpdated": zod.number(),
   "unmatchedPmsIds": zod.array(zod.string())
-}).optional().describe('Present only for surveyQuestions imports')
+}).optional().describe('Present only for surveyQuestions imports'),
+  "sourcesSummary": zod.object({
+  "periodEnd": zod.string().nullish(),
+  "hotelsUpdated": zod.number(),
+  "channels": zod.number(),
+  "unmatchedPmsIds": zod.array(zod.string()),
+  "groupRowsSkipped": zod.number()
+}).optional().describe('Present only for sourceBreakdown imports')
 })
 
 
@@ -509,6 +516,28 @@ export const GetPropertyScoresResponseItem = zod.object({
   "hasRestaurant": zod.boolean()
 })
 export const GetPropertyScoresResponse = zod.array(GetPropertyScoresResponseItem)
+
+
+export const GetPropertyChannelsParams = zod.object({
+  "propertyId": zod.coerce.number()
+})
+
+export const GetPropertyChannelsResponse = zod.object({
+  "periodEnd": zod.string().nullable(),
+  "channels": zod.array(zod.object({
+  "channel": zod.string(),
+  "gri": zod.number().nullish(),
+  "griChange": zod.number().nullish(),
+  "goal": zod.number().nullish(),
+  "reviews": zod.number().nullish(),
+  "reviewsChange": zod.number().nullish(),
+  "positivePct": zod.number().nullish(),
+  "neutralPct": zod.number().nullish(),
+  "negativePct": zod.number().nullish(),
+  "mentions": zod.number().nullish(),
+  "mentionsChange": zod.number().nullish()
+}))
+})
 
 
 export const GetSentimentQueryParams = zod.object({

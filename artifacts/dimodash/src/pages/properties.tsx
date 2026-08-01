@@ -1,8 +1,99 @@
-import { useGetPropertyScores, getGetPropertyScoresQueryKey } from "@workspace/api-client-react";
+import { Fragment, useState } from "react";
+import {
+  useGetPropertyScores,
+  getGetPropertyScoresQueryKey,
+  useGetPropertyChannels,
+  getGetPropertyChannelsQueryKey,
+} from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatNumber, getStatusColor, cn } from "@/lib/utils";
-import { Building, Target } from "lucide-react";
+import { Building, Target, ChevronDown, ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
+
+function Delta({ value }: { value: number | null | undefined }) {
+  if (value == null || value === 0) return null;
+  const up = value > 0;
+  return (
+    <span className={cn("inline-flex items-center gap-0.5 text-[11px]", up ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+      {up ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+      {up ? "+" : ""}{formatNumber(value)}
+    </span>
+  );
+}
+
+/** Per-review-channel reputation breakdown (from the "Sources" sheet import). */
+function ChannelBreakdown({ propertyId, colSpan }: { propertyId: number; colSpan: number }) {
+  const { data, isLoading } = useGetPropertyChannels(propertyId, {
+    query: { queryKey: getGetPropertyChannelsQueryKey(propertyId) },
+  });
+  return (
+    <TableRow className="bg-muted/30 hover:bg-muted/30">
+      <TableCell colSpan={colSpan} className="p-4">
+        {isLoading ? (
+          <div className="h-16 animate-pulse bg-muted rounded" />
+        ) : !data || data.channels.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-2">
+            No per-channel data yet — import a ReviewPro "Reviews / Results" workbook (Sources sheet) to see the breakdown by Google, Booking.com, Tripadvisor, etc.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Review channels{data.periodEnd ? ` — period ending ${data.periodEnd}` : ""}
+            </p>
+            <div className="grid grid-cols-[minmax(7rem,1fr)_6rem_5rem_minmax(8rem,1.2fr)_5rem] gap-x-4 gap-y-1.5 items-center text-sm">
+              <span className="text-[11px] font-medium text-muted-foreground">Channel</span>
+              <span className="text-[11px] font-medium text-muted-foreground text-right">Index</span>
+              <span className="text-[11px] font-medium text-muted-foreground text-right">Reviews</span>
+              <span className="text-[11px] font-medium text-muted-foreground">Pos / Neu / Neg</span>
+              <span className="text-[11px] font-medium text-muted-foreground text-right">Mentions</span>
+              {data.channels.map((c) => {
+                const pos = c.positivePct ?? 0;
+                const neu = c.neutralPct ?? 0;
+                const neg = c.negativePct ?? 0;
+                const total = pos + neu + neg;
+                const belowGoal = c.gri != null && c.goal != null && c.gri < c.goal;
+                return (
+                  <Fragment key={c.channel}>
+                    <span className="font-medium truncate">{c.channel}</span>
+                    <span className="text-right">
+                      <span className={cn("font-semibold", belowGoal ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>
+                        {formatNumber(c.gri)}
+                      </span>
+                      {c.goal != null && <span className="text-[10px] text-muted-foreground"> /{formatNumber(c.goal)}</span>}
+                      {" "}<Delta value={c.griChange} />
+                    </span>
+                    <span className="text-right">
+                      {c.reviews ?? "–"} <Delta value={c.reviewsChange} />
+                    </span>
+                    <span>
+                      {total > 0 ? (
+                        <span className="flex items-center gap-2">
+                          <span className="flex h-2 w-full max-w-[8rem] overflow-hidden rounded-full bg-muted">
+                            <span className="bg-emerald-500" style={{ width: `${(pos / total) * 100}%` }} />
+                            <span className="bg-slate-400" style={{ width: `${(neu / total) * 100}%` }} />
+                            <span className="bg-rose-500" style={{ width: `${(neg / total) * 100}%` }} />
+                          </span>
+                          <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                            {Math.round(pos)}/{Math.round(neu)}/{Math.round(neg)}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">–</span>
+                      )}
+                    </span>
+                    <span className="text-right">
+                      {c.mentions != null ? formatNumber(c.mentions) : "–"} <Delta value={c.mentionsChange} />
+                    </span>
+                  </Fragment>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
 
 export default function PropertiesPage() {
   const searchParams = new URLSearchParams(window.location.search);
@@ -10,6 +101,7 @@ export default function PropertiesPage() {
   const areaId = areaIdParam && areaIdParam !== 'all' ? parseInt(areaIdParam, 10) : undefined;
 
   const { data: properties, isLoading } = useGetPropertyScores({ areaId }, { query: { queryKey: getGetPropertyScoresQueryKey({ areaId }) } });
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
   if (isLoading || !properties) {
     return <div className="animate-pulse space-y-6">
@@ -50,8 +142,15 @@ export default function PropertiesPage() {
             </TableHeader>
             <TableBody>
               {properties.map(p => (
-                <TableRow key={p.propertyId}>
+                <Fragment key={p.propertyId}>
+                <TableRow
+                  className="cursor-pointer"
+                  onClick={() => setExpandedId(expandedId === p.propertyId ? null : p.propertyId)}
+                >
                   <TableCell className="font-medium flex items-center gap-2">
+                    {expandedId === p.propertyId
+                      ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                      : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
                     <Building className="h-4 w-4 text-muted-foreground" />
                     {p.name}
                   </TableCell>
@@ -121,6 +220,10 @@ export default function PropertiesPage() {
                     );
                   })}
                 </TableRow>
+                {expandedId === p.propertyId && (
+                  <ChannelBreakdown propertyId={p.propertyId} colSpan={6 + indicatorCols.length} />
+                )}
+                </Fragment>
               ))}
               {properties.length === 0 && (
                 <TableRow>

@@ -9,6 +9,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import Papa from "papaparse";
 import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle } from "lucide-react";
 import { parseQuestionFile, toImportRows, type ParsedQuestionFile } from "@/lib/questionBlocks";
+import {
+  isExcelFile,
+  readWorkbook,
+  buildSheetPlan,
+  SHEET_TYPE_LABELS,
+  type SheetPlan,
+} from "@/lib/workbook";
 
 type FeedType = "surveys" | "reviews" | "griSummary" | "surveyQuestions";
 
@@ -54,6 +61,13 @@ export default function UploadPage() {
   const [headerRowIndex, setHeaderRowIndex] = useState(0);
   const [reportDate, setReportDate] = useState<string | null>(null);
   const [questionFile, setQuestionFile] = useState<ParsedQuestionFile | null>(null);
+  const [workbookPlans, setWorkbookPlans] = useState<SheetPlan[] | null>(null);
+  const [sheetResults, setSheetResults] = useState<Array<{
+    name: string;
+    typeLabel: string;
+    result?: any;
+    note?: string;
+  }> | null>(null);
   
   const { data: mappingData } = useGetMapping(feedType, { query: { queryKey: getGetMappingQueryKey(feedType) } });
   const saveMapping = useSaveMapping();
@@ -223,6 +237,29 @@ export default function UploadPage() {
     if (!uploaded) return;
     setFile(uploaded);
     setImportResult(null);
+    setWorkbookPlans(null);
+    setSheetResults(null);
+
+    // Native Excel workbooks: read ALL sheets and shape-detect each one —
+    // ReviewPro exports often carry a "Summary" AND a "Sources" sheet that
+    // would be lost in a single-CSV conversion.
+    if (isExcelFile(uploaded.name)) {
+      setHeaders([]);
+      setParsedData([]);
+      setQuestionFile(null);
+      readWorkbook(uploaded)
+        .then((sheets) => {
+          setWorkbookPlans(sheets.map((s) => buildSheetPlan(s.name, s.rows)));
+        })
+        .catch((err) => {
+          console.error(err);
+          setWorkbookPlans([{
+            name: uploaded.name, type: "unknown", rowCount: 0, reportDate: null,
+            note: "Could not read this Excel file",
+          }]);
+        });
+      return;
+    }
 
     Papa.parse<string[]>(uploaded, {
       header: false,
@@ -269,6 +306,37 @@ export default function UploadPage() {
     } catch (err) {
       console.error(err);
     }
+  };
+
+  const handleImportWorkbook = async () => {
+    if (!workbookPlans) return;
+    const results: Array<{ name: string; typeLabel: string; result?: any; note?: string }> = [];
+    for (const plan of workbookPlans) {
+      if (plan.type === "unknown" || !plan.rows || plan.rows.length === 0) {
+        results.push({
+          name: plan.name,
+          typeLabel: SHEET_TYPE_LABELS[plan.type],
+          note: plan.note ?? "No importable rows found",
+        });
+        continue;
+      }
+      try {
+        const result = await importRows.mutateAsync({
+          data: { feedType: plan.type, rows: plan.rows },
+        });
+        results.push({ name: plan.name, typeLabel: SHEET_TYPE_LABELS[plan.type], result });
+      } catch (err: any) {
+        results.push({
+          name: plan.name,
+          typeLabel: SHEET_TYPE_LABELS[plan.type],
+          note: `Import failed: ${err?.message ?? "unknown error"}`,
+        });
+      }
+    }
+    setSheetResults(results);
+    setWorkbookPlans(null);
+    queryClient.invalidateQueries({ queryKey: getGetDataStatusQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetOverviewQueryKey({}) });
   };
 
   const handleImport = async () => {
@@ -372,7 +440,11 @@ export default function UploadPage() {
       <Card>
         <CardHeader>
           <CardTitle>2. Upload File</CardTitle>
-          <CardDescription>Supports .csv files exported from ReviewPro or standard PMS dumps.</CardDescription>
+          <CardDescription>
+            Supports .csv and native Excel (.xlsx) exports from ReviewPro or standard PMS dumps.
+            Excel workbooks are read whole: every sheet is detected and imported — including
+            multi-sheet reports like "Summary" + "Sources".
+          </CardDescription>
         </CardHeader>
         <CardContent>
            <div className="flex items-center justify-center w-full">
@@ -380,13 +452,123 @@ export default function UploadPage() {
               <div className="flex flex-col items-center justify-center pt-5 pb-6">
                 <FileSpreadsheet className="w-8 h-8 mb-3 text-muted-foreground" />
                 <p className="mb-2 text-sm text-muted-foreground"><span className="font-semibold text-foreground">Click to upload</span> or drag and drop</p>
-                <p className="text-xs text-muted-foreground">{file ? file.name : "CSV files only"}</p>
+                <p className="text-xs text-muted-foreground">{file ? file.name : "CSV or Excel (.xlsx / .xls)"}</p>
               </div>
-              <Input type="file" className="hidden" accept=".csv" onChange={handleFileUpload} />
+              <Input type="file" className="hidden" accept=".csv,.xlsx,.xls" onChange={handleFileUpload} />
             </label>
           </div>
         </CardContent>
       </Card>
+
+      {workbookPlans && !sheetResults && (
+        <Card>
+          <CardHeader>
+            <CardTitle>3. Detected Sheets</CardTitle>
+            <CardDescription>
+              Every sheet in the workbook was analyzed — recognized sheets are routed to the
+              matching importer automatically; unrecognized sheets are skipped.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="border rounded-md overflow-hidden">
+              <Table>
+                <TableHeader className="bg-muted/50">
+                  <TableRow>
+                    <TableHead>Sheet</TableHead>
+                    <TableHead>Detected As</TableHead>
+                    <TableHead className="text-right">Rows</TableHead>
+                    <TableHead>Notes</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {workbookPlans.map((p, i) => (
+                    <TableRow key={i}>
+                      <TableCell className="font-medium text-sm">{p.name}</TableCell>
+                      <TableCell className={`text-sm ${p.type === "unknown" ? "text-amber-600 dark:text-amber-400" : ""}`}>
+                        {SHEET_TYPE_LABELS[p.type]}
+                      </TableCell>
+                      <TableCell className="text-right text-sm">{p.rowCount}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {[p.note, p.reportDate ? `Period end: ${p.reportDate}` : null].filter(Boolean).join(" · ")}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                onClick={handleImportWorkbook}
+                size="lg"
+                disabled={importRows.isPending || workbookPlans.every((p) => p.type === "unknown" || !p.rows?.length)}
+              >
+                <Upload className="h-4 w-4 mr-2" />
+                {importRows.isPending ? "Importing..." : "Process Import"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {sheetResults && (
+        <Card className="border-emerald-200 dark:border-emerald-900 overflow-hidden">
+          <div className="bg-emerald-50 dark:bg-emerald-950/40 p-6">
+            <div className="flex items-center gap-3 text-emerald-700 dark:text-emerald-400 mb-4">
+              <CheckCircle2 className="h-6 w-6" />
+              <h2 className="text-xl font-bold tracking-tight">Workbook Import Complete</h2>
+            </div>
+            <div className="space-y-4">
+              {sheetResults.map((s, i) => (
+                <div key={i} className="bg-emerald-100/50 dark:bg-emerald-900/50 p-4 rounded-lg text-sm text-emerald-800 dark:text-emerald-300">
+                  <p className="font-semibold">
+                    {s.name} <span className="font-normal opacity-80">— {s.typeLabel}</span>
+                  </p>
+                  {s.note && <p className="mt-1 text-amber-700 dark:text-amber-400">{s.note}</p>}
+                  {s.result && (
+                    <div className="mt-1 space-y-1">
+                      <p>
+                        Inserted <span className="font-semibold">{s.result.inserted}</span>
+                        {" · "}Updated <span className="font-semibold">{s.result.updated}</span>
+                        {" · "}Skipped <span className="font-semibold">{s.result.skipped}</span>
+                        {" · "}Hotels matched <span className="font-semibold">{s.result.propertiesMatched ?? 0}</span>
+                        {s.result.propertiesCreated?.length > 0 && (
+                          <> {" · "}Created <span className="font-semibold">{s.result.propertiesCreated.length}</span></>
+                        )}
+                      </p>
+                      {s.result.sourcesSummary && (
+                        <p>
+                          <span className="font-semibold">{s.result.sourcesSummary.hotelsUpdated}</span> hotels across{" "}
+                          <span className="font-semibold">{s.result.sourcesSummary.channels}</span> review channels
+                          {s.result.sourcesSummary.groupRowsSkipped > 0 && (
+                            <> {" · "}group rows skipped: <span className="font-semibold">{s.result.sourcesSummary.groupRowsSkipped}</span></>
+                          )}
+                          {s.result.sourcesSummary.unmatchedPmsIds?.length > 0 && (
+                            <span className="text-amber-700 dark:text-amber-400">
+                              {" · "}unmatched PMS IDs: {s.result.sourcesSummary.unmatchedPmsIds.join(", ")}
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      {s.result.questionSummary && (
+                        <p>
+                          {s.result.questionSummary.metrics?.map((m: any) => `${m.label}: ${m.hotels} hotels`).join(" · ")}
+                          {" · "}{s.result.questionSummary.commentsInserted} comments added
+                        </p>
+                      )}
+                      {s.result.errors?.length > 0 && (
+                        <p className="text-amber-700 dark:text-amber-400">
+                          {s.result.errors.length} row warning{s.result.errors.length === 1 ? "" : "s"} (first:{" "}
+                          {s.result.errors[0].message})
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
+      )}
 
       {questionFile && !importResult && (
         <Card>

@@ -7,6 +7,7 @@
  */
 import type { ImportResultErrorsItem } from './importResultErrorsItem';
 import type { ImportResultQuestionSummary } from './importResultQuestionSummary';
+import type { ImportResultSourcesSummary } from './importResultSourcesSummary';
 
 export interface ImportResult {
   inserted: number;
@@ -17,4 +18,6 @@ export interface ImportResult {
   errors: ImportResultErrorsItem[];
   /** Present only for surveyQuestions imports */
   questionSummary?: ImportResultQuestionSummary;
+  /** Present only for sourceBreakdown imports */
+  sourcesSummary?: ImportResultSourcesSummary;
 }

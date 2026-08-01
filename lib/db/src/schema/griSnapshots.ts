@@ -16,9 +16,10 @@ import { restaurantsTable } from "./restaurants";
  */
 export const griSnapshotsTable = pgTable("gri_snapshots", {
   id: serial("id").primaryKey(),
-  propertyId: integer("property_id")
-    .notNull()
-    .references(() => propertiesTable.id, { onDelete: "cascade" }),
+  /** null = portfolio-wide (group) rollup, e.g. "Rotana - All Hotels" */
+  propertyId: integer("property_id").references(() => propertiesTable.id, {
+    onDelete: "cascade",
+  }),
   restaurantId: integer("restaurant_id").references(
     () => restaurantsTable.id,
     { onDelete: "cascade" },

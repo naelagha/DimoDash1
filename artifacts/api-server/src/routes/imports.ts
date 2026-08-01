@@ -237,14 +237,16 @@ interface GriSnapshotExtras {
 }
 
 async function upsertGriSnapshot(
-  propertyId: number,
+  propertyId: number | null, // null = portfolio-wide (group) rollup
   restaurantId: number | null,
   date: string,
   gri: number,
   extras: GriSnapshotExtras = {},
 ): Promise<{ created: boolean }> {
   const conds = [
-    eq(griSnapshotsTable.propertyId, propertyId),
+    propertyId == null
+      ? isNull(griSnapshotsTable.propertyId)
+      : eq(griSnapshotsTable.propertyId, propertyId),
     eq(griSnapshotsTable.snapshotDate, date),
     restaurantId == null
       ? isNull(griSnapshotsTable.restaurantId)
@@ -382,8 +384,11 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] as Record<string, unknown>;
       // Canonicalize PMS IDs (trim + uppercase) so lookups, backfills and
-      // the DB unique constraint all agree on one form.
-      const pmsId = str(r["pmsId"])?.toUpperCase() ?? null;
+      // the DB unique constraint all agree on one form. "-" is ReviewPro's
+      // placeholder for "no code" (used on group rows) — treat as absent so
+      // it can never be matched or backfilled as a real PMS ID.
+      const pmsIdRaw = str(r["pmsId"])?.toUpperCase() ?? null;
+      const pmsId = pmsIdRaw && pmsIdRaw !== "-" ? pmsIdRaw : null;
       const name = str(r["property"]);
       const gri = numLoose(r["gri"]);
       if (!name && !pmsId) {
@@ -394,6 +399,28 @@ router.post("/imports", requireAuth, async (req, res): Promise<void> => {
       if (gri == null || gri < 0 || gri > 100) {
         skipped++;
         errors.push({ row: i + 1, message: "Missing or unparseable Index (GRI) value" });
+        continue;
+      }
+
+      // Group-wide portfolio total (e.g. "Rotana - All Hotels", PMS "-"):
+      // store as a rollup snapshot with propertyId null — same pattern as
+      // the surveyQuestions feed — NEVER as a hotel. Real hotels with a
+      // blank PMS ID still resolve by name below; only "… All Hotels"
+      // rows without a real PMS code are treated as the group total.
+      if (!pmsId && name && /\ball hotels\b/i.test(name)) {
+        if (user.role === "vp") {
+          skipped++; // portfolio rollups are admin-scope only
+          continue;
+        }
+        const { created } = await upsertGriSnapshot(null, null, isoDate(r["date"]) ?? today, gri, {
+          griChange: numLoose(r["griChange"]),
+          reviewsCount: numLoose(r["reviews"]) != null ? Math.round(numLoose(r["reviews"])!) : null,
+          reviewsChange: numLoose(r["reviewsChange"]) != null ? Math.round(numLoose(r["reviewsChange"])!) : null,
+          mentionRate: numLoose(r["mentions"]),
+          mentionRateChange: numLoose(r["mentionsChange"]),
+        });
+        if (created) inserted++;
+        else updated++;
         continue;
       }
 

@@ -235,7 +235,7 @@ router.get("/analytics/overview", requireAuth, async (req, res): Promise<void> =
       const areaProps = props.filter((p) => p.areaId === a.id);
       const pIds = new Set(areaProps.map((p) => p.id));
       const aS = surveys.filter((s) => pIds.has(s.propertyId));
-      const aG = gri.filter((g) => pIds.has(g.propertyId));
+      const aG = gri.filter((g) => g.propertyId != null && pIds.has(g.propertyId));
       const aR = reviews.filter((r) => pIds.has(r.propertyId));
       const aNps = npsOf(aS);
       return {

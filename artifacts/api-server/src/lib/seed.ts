@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import {
   db,
   areasTable,
@@ -182,6 +182,78 @@ export async function cleanupPlaceholderHotels(): Promise<void> {
   }
 }
 
+/**
+ * One-time data-quality repair (idempotent):
+ * 1. The GRI Summary importer used to create a bogus "Rotana - All Hotels"
+ *    hotel from the file's group-total row (PMS ID "-"). Convert its GRI
+ *    snapshots into portfolio-wide rollups (propertyId null) and delete the
+ *    phantom property. Never touches a row with a real PMS code.
+ * 2. Legacy placeholder demo surveys were merged onto Amwaj/Beach Rotana
+ *    with isSample=false, so "Clear sample data" missed them. Fingerprint:
+ *    no guest name, no comment, no language code, created before Aug 2026
+ *    (real imported comments always carry name/comment/language).
+ */
+export async function cleanupImportArtifacts(): Promise<void> {
+  const phantoms = await db
+    .select()
+    .from(propertiesTable)
+    .where(
+      and(
+        sql`lower(${propertiesTable.name}) ~ '\\mall hotels\\M'`,
+        or(isNull(propertiesTable.pmsId), eq(propertiesTable.pmsId, "-")),
+      ),
+    );
+  for (const p of phantoms) {
+    // Safety: a phantom created by the importer bug can only carry GRI
+    // snapshots. If ANY other data is attached (surveys, reviews,
+    // restaurants, QI projects), skip and log for manual review instead
+    // of cascading a delete over real records.
+    const [s, rv, rs, qi] = await Promise.all([
+      db.select({ id: surveysTable.id }).from(surveysTable).where(eq(surveysTable.propertyId, p.id)).limit(1),
+      db.select({ id: reviewsTable.id }).from(reviewsTable).where(eq(reviewsTable.propertyId, p.id)).limit(1),
+      db.select({ id: restaurantsTable.id }).from(restaurantsTable).where(eq(restaurantsTable.propertyId, p.id)).limit(1),
+      db.select({ id: qiProjectsTable.id }).from(qiProjectsTable).where(eq(qiProjectsTable.propertyId, p.id)).limit(1),
+    ]);
+    if (s.length || rv.length || rs.length || qi.length) {
+      logger.warn({ property: p.name }, "Phantom group-total hotel has non-GRI data attached - skipped, review manually");
+      continue;
+    }
+    // Preserve its group totals as portfolio rollups before deleting
+    await db
+      .update(griSnapshotsTable)
+      .set({ propertyId: null })
+      .where(eq(griSnapshotsTable.propertyId, p.id));
+    await db.delete(propertiesTable).where(eq(propertiesTable.id, p.id));
+    logger.info({ property: p.name }, "Removed phantom group-total hotel; kept its GRI as portfolio rollup");
+  }
+
+  // Scope strictly to the two hotels the placeholder merge landed on
+  // (Amwaj Rotana DXBAR, Beach Rotana AUHBR) so an anonymous score-only
+  // survey on any other hotel can never match.
+  const mergeTargets = await db
+    .select({ id: propertiesTable.id })
+    .from(propertiesTable)
+    .where(or(eq(propertiesTable.pmsId, "DXBAR"), eq(propertiesTable.pmsId, "AUHBR")));
+  const purged = mergeTargets.length
+    ? await db
+        .delete(surveysTable)
+        .where(
+          and(
+            sql`${surveysTable.propertyId} IN (${sql.join(mergeTargets.map((t) => sql`${t.id}`), sql`, `)})`,
+            eq(surveysTable.isSample, false),
+            or(isNull(surveysTable.guestName), eq(surveysTable.guestName, "")),
+            or(isNull(surveysTable.comment), eq(surveysTable.comment, "")),
+            isNull(surveysTable.language),
+            lt(surveysTable.createdAt, new Date("2026-08-01T00:00:00Z")),
+          ),
+        )
+        .returning({ id: surveysTable.id })
+    : [];
+  if (purged.length > 0) {
+    logger.info({ count: purged.length }, "Purged legacy placeholder surveys mis-flagged as real data");
+  }
+}
+
 function fmt(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -237,6 +309,10 @@ export async function seedIfEmpty(): Promise<void> {
 
   // One-time merge/removal of legacy placeholder hotels (post-real-import)
   await cleanupPlaceholderHotels();
+
+  // One-time repair of import artifacts (phantom group-total hotel,
+  // mis-flagged placeholder surveys)
+  await cleanupImportArtifacts();
 
   // --- Purge legacy-format sample data (pre-metric-overhaul rows have no
   // sentiment classification and no GRI snapshots), then reseed fresh ---
